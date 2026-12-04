@@ -74,7 +74,11 @@ flush_status() {
   local_type=$(json_escape "$TYPE")
   local_req=$(json_escape "$REQID")
   local_msg=$(json_escape "$MSG")
-  local_cur=$(json_escape "$CUR")
+  # CUR 只是容器启动时的快照：updater 可能连续运行数周，期间仓库 HEAD 会被
+  # 一键更新或手工 deploy 改变。每次写状态都实时读一次 HEAD，避免
+  # status.json.currentCommit 停留在旧版本（曾导致界面显示旧 commit 却提示"已是最新"）。
+  local_live_cur=$(git -C "$REPO" rev-parse --short=12 HEAD 2>/dev/null || printf '%s' "$CUR")
+  local_cur=$(json_escape "$local_live_cur")
   local_remote=$(json_escape "$REMOTE")
   cat > "$STATE/status.tmp" <<EOF
 {"phase":"$local_phase","type":"$local_type","requestId":"$local_req","message":"$local_msg","currentCommit":"$local_cur","remoteCommit":"$local_remote","startedAt":"$STARTED","finishedAt":"$FINISHED","updatedAt":"$(now)"}
