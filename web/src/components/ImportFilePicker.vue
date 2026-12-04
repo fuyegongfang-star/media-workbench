@@ -8,8 +8,8 @@
   >
     <div class="ifp-row">
       <label class="ifp-pick">
-        <input ref="inputEl" type="file" :accept="accept" @change="onChange" />
-        <span class="ifp-btn">{{ fileName ? '更换文件' : '选择文件' }}</span>
+        <input ref="inputEl" type="file" :accept="accept" :multiple="allowWordBatch" @change="onChange" />
+        <span class="ifp-btn">{{ fileName ? '更换文件' : allowWordBatch ? '选择文件（可多选 Word）' : '选择文件' }}</span>
       </label>
       <span v-if="fileName" class="ifp-file">
         <strong>{{ fileName }}</strong>
@@ -27,7 +27,7 @@ import { computed, ref } from 'vue';
 import {
   acceptAttr,
   formatFileSize,
-  readImportFile,
+  readImportFiles,
   type ImportFileFormat,
 } from '../utils/import-file';
 
@@ -48,6 +48,8 @@ const emit = defineEmits<{
 }>();
 
 const accept = computed(() => acceptAttr(props.allowedFormats));
+/** 导出的对标文章常是一批 .docx，允许该处多选；其它格式仍单选。 */
+const allowWordBatch = computed(() => props.allowedFormats.includes('word'));
 const inputEl = ref<HTMLInputElement | null>(null);
 const fileName = ref('');
 const sizeLabel = ref('');
@@ -62,14 +64,14 @@ function onDragLeave(e: DragEvent) {
 
 function onDrop(e: DragEvent) {
   dragging.value = false;
-  const file = e.dataTransfer?.files?.[0];
-  if (file) void load(file);
+  const files = Array.from(e.dataTransfer?.files ?? []);
+  if (files.length) void load(files);
 }
 
 function onChange(e: Event) {
   const target = e.target as HTMLInputElement;
-  const file = target.files?.[0];
-  if (file) void load(file);
+  const files = Array.from(target.files ?? []);
+  if (files.length) void load(files);
   // 清空 value，保证再次选择同一个文件也能触发 change
   target.value = '';
 }
@@ -83,10 +85,10 @@ function clear() {
   emit('cleared');
 }
 
-async function load(file: File) {
+async function load(files: File[]) {
   error.value = '';
   try {
-    const result = await readImportFile(file, props.allowedFormats);
+    const result = await readImportFiles(files, props.allowedFormats);
     fileName.value = result.name;
     sizeLabel.value = formatFileSize(result.size);
     formatLabel.value = result.label;

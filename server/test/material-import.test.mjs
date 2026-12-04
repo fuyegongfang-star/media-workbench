@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { deflateRawSync } from 'node:zlib';
 
 import util from '../dist/modules/analysis/material-import.util.js';
 const {
@@ -120,4 +121,144 @@ test('parseMaterials excel: 真实工作簿 base64 往返解析', async () => {
   assert.equal(rows[0].body, 'Excel正文1');
   assert.equal(rows[0].sourceUrl, 'https://e.com/1');
   assert.equal(rows[1].title, 'Excel标题2');
+});
+
+// ---------- Word(.docx) 导入：用真实的 ZIP 结构构造最小 OOXML 文档 ----------
+// 不依赖 python-docx / mammoth，保证 CI 与本机都能复现。
+
+function crc32(buf) {
+  let c = 0xffffffff;
+  for (const byte of buf) {
+    c ^= byte;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  }
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+/** 生成合法 docx 的 base64：method 8=deflate（Word 默认）/ 0=store。 */
+function buildDocx(documentXml, method = 8) {
+  const files = {
+    '[Content_Types].xml': '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+    '_rels/.rels': '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
+    'word/document.xml': documentXml,
+  };
+  const locals = [];
+  const centrals = [];
+  let offset = 0;
+  for (const [name, content] of Object.entries(files)) {
+    const nameBuf = Buffer.from(name, 'utf8');
+    const raw = Buffer.from(content, 'utf8');
+    const comp = method === 8 ? deflateRawSync(raw) : raw;
+    const crc = crc32(raw);
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(method, 8);
+    local.writeUInt32LE(crc, 14);
+    local.writeUInt32LE(comp.length, 18);
+    local.writeUInt32LE(raw.length, 22);
+    local.writeUInt16LE(nameBuf.length, 26);
+    locals.push(local, nameBuf, comp);
+
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50, 0);
+    central.writeUInt16LE(20, 4);
+    central.writeUInt16LE(20, 6);
+    central.writeUInt16LE(method, 10);
+    central.writeUInt32LE(crc, 16);
+    central.writeUInt32LE(comp.length, 20);
+    central.writeUInt32LE(raw.length, 24);
+    central.writeUInt16LE(nameBuf.length, 28);
+    central.writeUInt32LE(offset, 42);
+    centrals.push(central, nameBuf);
+    offset += local.length + nameBuf.length + comp.length;
+  }
+  const cd = Buffer.concat(centrals);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(Object.keys(files).length, 8);
+  eocd.writeUInt16LE(Object.keys(files).length, 10);
+  eocd.writeUInt32LE(cd.length, 12);
+  eocd.writeUInt32LE(offset, 16);
+  return Buffer.concat([...locals, cd, eocd]).toString('base64');
+}
+
+function docXml(paragraphs) {
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${paragraphs.join('')}</w:body></w:document>`;
+}
+const p = (text, style = '') =>
+  `<w:p>${style ? `<w:pPr><w:pStyle w:val="${style}"/></w:pPr>` : ''}<w:r><w:t>${text}</w:t></w:r></w:p>`;
+
+test('parseMaterials word: 单个 .docx 解析为一篇素材，标题样式转 Markdown，XML 实体解码', async () => {
+  const base64 = buildDocx(docXml([
+    p('对标文章标题', 'Heading1'),
+    p('第一段正文 &amp; 说明'),
+    p('第二段正文&lt;补充&gt;'),
+    p('小标题', 'Heading2'),
+    p('小标题下的内容'),
+  ]));
+  const { rows } = await parseMaterials(base64, 'word');
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].title, '对标文章标题');
+  assert.match(rows[0].body, /# 对标文章标题/);
+  assert.match(rows[0].body, /## 小标题/);
+  assert.match(rows[0].body, /第一段正文 & 说明/);
+  assert.match(rows[0].body, /第二段正文<补充>/);
+});
+
+test('parseMaterials word: store（未压缩）ZIP 也能解析', async () => {
+  const base64 = buildDocx(docXml([p('未压缩文档标题', '1'), p('正文内容')]), 0);
+  const { rows } = await parseMaterials(base64, 'word');
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].title, '未压缩文档标题');
+  assert.match(rows[0].body, /正文内容/);
+});
+
+test('parseMaterials word: 一次导入多个 .docx（批量协议），逐个生成素材', async () => {
+  const a = buildDocx(docXml([p('第一篇标题', 'Heading1'), p('第一篇正文')]));
+  const b = buildDocx(docXml([p('第二篇标题', 'Heading1'), p('第二篇正文')]));
+  const raw = JSON.stringify({
+    type: 'media-workbench/docx-batch',
+    files: [{ name: '对标A.docx', data: a }, { name: '对标B.docx', data: b }],
+  });
+  const { rows, skipped } = await parseMaterials(raw, 'word');
+  assert.equal(rows.length, 2);
+  assert.deepEqual(rows.map((r) => r.title), ['第一篇标题', '第二篇标题']);
+  assert.equal(skipped.length, 0);
+});
+
+test('parseMaterials word: 批量里单个坏文件不影响其余，并给出跳过原因', async () => {
+  const good = buildDocx(docXml([p('好文档', 'Heading1'), p('正文')]));
+  const raw = JSON.stringify({
+    type: 'media-workbench/docx-batch',
+    files: [{ name: '好.docx', data: good }, { name: '坏.docx', data: Buffer.from('not-a-zip').toString('base64') }],
+  });
+  const { rows, skipped } = await parseMaterials(raw, 'word');
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].title, '好文档');
+  assert.equal(skipped.length, 1);
+  assert.match(skipped[0], /坏\.docx/);
+});
+
+test('parseMaterials word: 旧版 .doc / 非 docx 内容给出可操作错误', async () => {
+  const ole2 = Buffer.concat([
+    Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]),
+    Buffer.alloc(64),
+  ]).toString('base64');
+  await assert.rejects(() => parseMaterials(ole2, 'word'), /旧版 \.doc.*另存为 \.docx/);
+  await assert.rejects(
+    () => parseMaterials(Buffer.from('随便一段文字').toString('base64'), 'word'),
+    /不是有效的 \.docx/,
+  );
+  await assert.rejects(() => parseMaterials('%%%not-base64%%%', 'word'), /不是合法 base64/);
+});
+
+test('parseMaterials word: 空文档用文件名兜底标题，不产出空素材', async () => {
+  const raw = JSON.stringify({
+    type: 'media-workbench/docx-batch',
+    files: [{ name: '账号爆文合集.docx', data: buildDocx(docXml(['<w:p/>'])) }],
+  });
+  const { rows } = await parseMaterials(raw, 'word');
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].title, '账号爆文合集');
 });

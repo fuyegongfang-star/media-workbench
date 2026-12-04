@@ -793,7 +793,7 @@ export async function commitReferenceImport(
 
 // ============ 素材导入（T2.2）============
 
-export type MaterialImportFormat = 'csv' | 'json' | 'markdown' | 'lines' | 'form' | 'excel';
+export type MaterialImportFormat = 'csv' | 'json' | 'markdown' | 'lines' | 'form' | 'excel' | 'word';
 
 export interface MaterialImportCandidate {
   index: number;
@@ -818,7 +818,17 @@ export interface MaterialImportPreviewResult {
   candidates: MaterialImportCandidate[];
 }
 
-/** 素材导入预览（解析+指纹去重，不落库，需令牌）。 */
+/** 把 NestJS 的错误响应（校验数组 / 业务异常 message）转成用户能看懂的一句话。 */
+async function readHttpError(res: Response): Promise<string> {
+  const body = (await res.json().catch(() => null)) as { message?: unknown } | null;
+  const msg = body?.message;
+  const text = Array.isArray(msg)
+    ? msg.filter((m) => typeof m === 'string').join('；')
+    : typeof msg === 'string' ? msg : '';
+  return text && text.length <= 500 ? `HTTP ${res.status}：${text}` : `HTTP ${res.status}`;
+}
+
+/** 素材导入预览（解析+指纹去重，不落库，需令牌）。Word 文件较大时调用方可放宽超时。 */
 export async function previewMaterialImport(
   payload: { referenceAccountId: string; format: MaterialImportFormat; raw: string },
   timeoutMs = 8000,
@@ -833,8 +843,13 @@ export async function previewMaterialImport(
       body: JSON.stringify(payload),
     });
     if (res.status === 401) throw new Error('登录状态已失效，请重新登录');
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok) throw new Error(await readHttpError(res));
     return (await res.json()) as MaterialImportPreviewResult;
+  } catch (e) {
+    if ((e as Error).name === 'AbortError') {
+      throw new Error('解析超时：文件较大或网络较慢，请减少一次导入的 Word 文件数量后重试');
+    }
+    throw e;
   } finally {
     clearTimeout(timer);
   }
@@ -873,7 +888,7 @@ export async function commitMaterialImport(
       body: JSON.stringify({ referenceAccountId, rows }),
     });
     if (res.status === 401) throw new Error('登录状态已失效，请重新登录');
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok) throw new Error(await readHttpError(res));
     return (await res.json()) as MaterialImportCommitResult;
   } finally {
     clearTimeout(timer);

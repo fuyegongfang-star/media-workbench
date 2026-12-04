@@ -8,7 +8,8 @@
           <h1 class="an-guide-title">对标账号 → 文章素材 → 赛道拆解</h1>
           <p class="an-guide-desc">
             按顺序做完下面 ① ② ③，就能一路走到「生成选题 → 正文创作」。
-            内容既可以<strong>直接粘贴</strong>，也可以<strong>选择或拖入文件</strong>（CSV / JSON / Markdown / TXT / Excel）。
+            内容既可以<strong>直接粘贴</strong>，也可以<strong>选择或拖入文件</strong>（CSV / JSON / Markdown / TXT / Excel / Word）。
+            下载下来的对标文章是 Word 也没关系：直接选或拖入 .docx，还能一次选多篇。
             服务端先给去重预览，确认后再入库，不会直接写脏数据。
           </p>
         </div>
@@ -134,8 +135,9 @@ name,platform,homepageUrl
     <section id="import-materials" class="card">
       <h2 class="card-title">素材批量导入（对标账号素材收集）</h2>
       <p class="hint">
-        支持 CSV / JSON / Markdown（按标题拆分）/ 每行「标题 - 正文」/ 单条表单 JSON / Excel(.xlsx)。
+        支持 CSV / JSON / Markdown（按标题拆分）/ 每行「标题 - 正文」/ 单条表单 JSON / Excel(.xlsx) / <strong>Word(.docx)</strong>。
         <strong>每种格式都能选文件或拖入</strong>，文本内容也可以直接粘贴到下方。
+        Word 一篇文档解析为一篇素材（标题取文内标题或文件名，正文保留全文），<strong>支持一次选 / 拖入多个 .docx</strong>；旧版 .doc 请先另存为 .docx。
         预览按指纹（标题 + 正文）去重；重复项可选「跳过 / 标记重复并指向原记录 / 保留副本」。
       </p>
       <div class="row">
@@ -153,6 +155,7 @@ name,platform,homepageUrl
           <option value="lines">每行文本</option>
           <option value="form">单条表单(JSON)</option>
           <option value="excel">Excel</option>
+          <option value="word">Word (.docx)</option>
         </select>
         <button class="btn primary" :disabled="matPreviewing" @click="previewMaterials">
           {{ matPreviewing ? '解析中…' : '解析并预览' }}
@@ -161,7 +164,7 @@ name,platform,homepageUrl
 
       <ImportFilePicker
         :allowed-formats="MATERIAL_FILE_FORMATS"
-        hint="支持 .csv / .json / .md / .markdown / .txt / .xlsx / .xls，也可以拖到这里"
+        hint="支持 .csv / .json / .md / .markdown / .txt / .xlsx / .xls / .docx（Word 可多选），也可以拖到这里"
         @loaded="onMaterialFile"
         @cleared="clearMaterialFile"
       />
@@ -169,6 +172,10 @@ name,platform,homepageUrl
         Excel 只读取<strong>首个工作表</strong>，首行需为表头
         <code>title,body,sourceUrl,author,collectedAt,licenseNote</code>（title 必填）。
         文件会以 base64 载入下方文本框，请勿手动改动。
+      </p>
+      <p v-if="matFormat === 'word'" class="mat-excel-tip">
+        Word 只读取<strong>正文文字</strong>（图片、表格格式不保留）：每个 .docx 生成 1 条素材，文内标题样式会转成 Markdown 的 <code>#</code> 保留在正文里。
+        可一次选多个文件，合计不超过 8 MB；文件会以 base64 / 批量协议载入下方文本框，请勿手动改动。
       </p>
       <textarea
         v-model="matRaw"
@@ -461,8 +468,12 @@ import {
 
 /** 两处导入各自允许的文件格式，与后端 DTO 的 format 枚举保持一致。 */
 const REFERENCE_FILE_FORMATS: readonly ImportFileFormat[] = ['csv', 'json', 'lines'];
+const FORMAT_LABELS: Record<string, string> = {
+  csv: 'CSV', json: 'JSON', markdown: 'Markdown', lines: '每行文本',
+  form: '单条表单', excel: 'Excel', word: 'Word',
+};
 const MATERIAL_FILE_FORMATS: readonly ImportFileFormat[] = [
-  'csv', 'json', 'markdown', 'lines', 'form', 'excel',
+  'csv', 'json', 'markdown', 'lines', 'form', 'excel', 'word',
 ];
 
 const accounts = ref<ReferenceAccount[]>([]);
@@ -503,6 +514,8 @@ const matPlaceholder = computed(() => {
       return '{ "title": "单条标题", "body": "单条正文" }';
     case 'excel':
       return '请选择 .xlsx/.xls 文件（首个工作表，首行为表头：title,body,sourceUrl,...）';
+    case 'word':
+      return '请选择或拖入 .docx 文件（可一次选多个）；旧版 .doc 请先另存为 .docx';
     default:
       return '';
   }
@@ -543,6 +556,8 @@ const refImportDone = ref(false);
 const matImportDone = ref(false);
 const refLoadedName = ref('');
 const matLoadedName = ref('');
+/** 记录实际载入的二进制格式，替代靠文件名后缀猜测（批量 Word 的 name 没有扩展名）。 */
+const matLoadedFormat = ref<ImportFileFormat | ''>('');
 
 function onReferenceFile(file: LoadedImportFile) {
   importRaw.value = file.raw;
@@ -566,6 +581,7 @@ function onMaterialFile(file: LoadedImportFile) {
   matRaw.value = file.raw;
   matFormat.value = file.format as MaterialImportFormat;
   matLoadedName.value = file.name;
+  matLoadedFormat.value = file.format;
   matImportDone.value = false;
   matPreview.value = null;
   matPreviewError.value = '';
@@ -576,6 +592,7 @@ function clearMaterialFile() {
   if (!matLoadedName.value) return;
   matRaw.value = '';
   matLoadedName.value = '';
+  matLoadedFormat.value = '';
   matPreview.value = null;
   flash('已清除文件，可以粘贴文本或重新选择');
 }
@@ -708,14 +725,16 @@ async function previewMaterials() {
     matPreviewError.value = '请先选择 / 拖入文件，或把内容粘贴到下方文本框，再点「解析并预览」。';
     return;
   }
-  // 选了 Excel 却没有 Excel 文件（或反过来）时给明确指引，不把 base64 当成 CSV 送出去
-  const loadedIsExcel = /\.xlsx?$/i.test(matLoadedName.value);
-  if (loadedIsExcel && matFormat.value !== 'excel') {
-    matPreviewError.value = `已载入 Excel 文件，但当前格式是「${matFormat.value}」。请把格式切回 Excel，或点「清除」后改粘贴其它格式的文本。`;
+  // 二进制文件（Excel / Word）必须与下拉格式一致，不把 base64 当成 CSV 送出去
+  const loadedBinary = matLoadedFormat.value === 'excel' || matLoadedFormat.value === 'word';
+  const loadedLabel = matLoadedFormat.value === 'word' ? 'Word' : 'Excel';
+  if (loadedBinary && matFormat.value !== matLoadedFormat.value) {
+    matPreviewError.value = `已载入 ${loadedLabel} 文件，但当前格式是「${FORMAT_LABELS[matFormat.value]}」。请把格式切回 ${loadedLabel}，或点「清除」后改粘贴其它格式的文本。`;
     return;
   }
-  if (matFormat.value === 'excel' && !loadedIsExcel) {
-    matPreviewError.value = 'Excel 格式需要先选择 / 拖入 .xlsx 文件；若要粘贴文本，请把格式切到 CSV / JSON / Markdown / 每行文本。';
+  if ((matFormat.value === 'word' || matFormat.value === 'excel') && !loadedBinary) {
+    const ext = matFormat.value === 'word' ? '.docx（可多选）' : '.xlsx';
+    matPreviewError.value = `${FORMAT_LABELS[matFormat.value]} 格式需要先选择 / 拖入 ${ext} 文件；若要粘贴文本，请把格式切到 CSV / JSON / Markdown / 每行文本。`;
     return;
   }
   matPreviewing.value = true;
@@ -726,10 +745,12 @@ async function previewMaterials() {
       referenceAccountId: matRefId.value,
       format: matFormat.value,
       raw: matRaw.value,
-    });
+    }, matFormat.value === 'word' ? 30000 : 8000);
     matPreview.value = r;
     if (!r.candidates.length) {
-      matPreviewError.value = '没有解析出可导入的素材，请检查格式与表头（Excel 首行需含 title）。';
+      matPreviewError.value = matFormat.value === 'word'
+        ? '没有从 Word 文档里提取到可导入的文字（可能只有图片，或是旧版 .doc / 加密文档）。请另存为 .docx 后重试。'
+        : '没有解析出可导入的素材，请检查格式与表头（Excel 首行需含 title）。';
     }
   } catch (e) {
     matPreviewError.value = (e as Error).message;
@@ -765,6 +786,7 @@ async function commitMaterials() {
     matPreview.value = null;
     matRaw.value = '';
     matLoadedName.value = '';
+    matLoadedFormat.value = '';
     matImportDone.value = true;
     void loadDecomposeMaterials();
   } catch (e) {

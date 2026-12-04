@@ -3,11 +3,13 @@ import { IsArray, IsIn, IsOptional, IsString, MaxLength, ValidateNested } from '
 import { Type } from 'class-transformer';
 
 export class MaterialImportPreviewDto {
-  @IsIn(['csv', 'json', 'markdown', 'lines', 'form', 'excel'])
-  format!: 'csv' | 'json' | 'markdown' | 'lines' | 'form' | 'excel';
+  @IsIn(['csv', 'json', 'markdown', 'lines', 'form', 'excel', 'word'])
+  format!: 'csv' | 'json' | 'markdown' | 'lines' | 'form' | 'excel' | 'word';
 
+  // Excel/Word 以 base64 传送：8 MB 二进制 ≈ 1070 万字符，上限留出协议开销。
+  // 运行时解析层还会再校验解码后体积，避免只靠字符串长度放行异常请求。
   @IsString()
-  @MaxLength(200000, { message: '导入内容过长（上限 200000 字符）' })
+  @MaxLength(12000000, { message: '导入内容过长（上限 12MB 字符，约 8MB 二进制文件）' })
   raw!: string;
 
   @IsString()

@@ -1,10 +1,11 @@
 // T2.2 素材批量导入：解析 + 指纹去重纯函数（无 DB 依赖，可单测）。
-// 支持的导入格式：csv / json / markdown / lines / form（单条 JSON）/ excel（.xlsx/.xls）。
+// 支持的导入格式：csv / json / markdown / lines / form（单条 JSON）/ excel（.xlsx/.xls）/ word（.docx）。
 // 去重指纹（深入设计 §2.1）：normalize(text)=小写 + 去除全部空白与标点；
 //   fingerprint = sha256(normalize(title) + '\n' + normalize(body))。
 import { createHash } from 'node:crypto';
+import { parseWordRaw } from './word-import.util';
 
-export type MaterialFormat = 'csv' | 'json' | 'markdown' | 'lines' | 'form' | 'excel';
+export type MaterialFormat = 'csv' | 'json' | 'markdown' | 'lines' | 'form' | 'excel' | 'word';
 
 export interface MaterialRow {
   title: string;
@@ -285,6 +286,13 @@ export async function parseMaterials(raw: string, format: MaterialFormat): Promi
     case 'excel':
       rows = await parseExcel(text);
       break;
+    case 'word': {
+      // Word 走二进制 base64（单个或多个 .docx 的批量 JSON），解析失败直接抛清晰错误
+      const result = parseWordRaw(text);
+      rows = result.rows;
+      skipped.push(...result.skipped);
+      break;
+    }
     default:
       throw new Error(`不支持的导入格式：${format}`);
   }
