@@ -12,26 +12,103 @@
       </div>
     </div>
 
-    <!-- 创作流水线：把「生成→润色→检测→排版→发布」串成一条可见主线，点步骤直达对应区块 -->
+    <!-- 创作流水线：找增量 → 生成 → 润色 → 检测 → 排版 → 发布 -->
     <div class="pipeline">
       <span class="pipeline-label">创作流水线</span>
-      <button class="pipe-step" @click="scrollToStep('step-gen')"><i>1</i>生成初稿</button>
+      <button class="pipe-step" :class="{ 'pipe-done': !!increment?.brief }" @click="scrollToStep('step-increment')"><i>1</i>找增量</button>
       <span class="pipe-arrow">›</span>
-      <button class="pipe-step" @click="scrollToStep('step-polish')"><i>2</i>润色去味</button>
+      <button class="pipe-step" @click="scrollToStep('step-gen')"><i>2</i>生成初稿</button>
       <span class="pipe-arrow">›</span>
-      <button class="pipe-step" @click="scrollToStep('step-detect')"><i>3</i>AI 检测</button>
+      <button class="pipe-step" @click="scrollToStep('step-polish')"><i>3</i>润色去味</button>
       <span class="pipe-arrow">›</span>
-      <button class="pipe-step" @click="goFormat"><i>4</i>一键排版</button>
+      <button class="pipe-step" @click="scrollToStep('step-detect')"><i>4</i>AI 检测</button>
       <span class="pipe-arrow">›</span>
-      <button class="pipe-step" @click="scrollToStep('step-review')"><i>5</i>送审发布</button>
+      <button class="pipe-step" @click="goFormat"><i>5</i>一键排版</button>
+      <span class="pipe-arrow">›</span>
+      <button class="pipe-step" @click="scrollToStep('step-review')"><i>6</i>送审发布</button>
     </div>
 
     <p v-if="error" class="message err">{{ error }}</p>
     <p v-if="genMsg" class="message">{{ genMsg }}</p>
 
     <div class="layout">
-      <!-- 主区：编辑器 + 版本历史 -->
+      <!-- 主区：增量分析 → 编辑器 + 版本历史 -->
       <div class="main">
+        <!-- 增量点分析：先拆解标题找差异，再整理增量信息，信息备足才生成初稿 -->
+        <section class="card inc-card" id="step-increment">
+          <div class="editor-head">
+            <h3 class="sub-title" style="margin: 0">① 找增量点 <span class="inc-badge">防低创作度</span></h3>
+            <button class="btn small primary" :disabled="incBusy || !detail" @click="runIncrement">
+              {{ incBusy ? '分析中…' : (increment?.brief ? '重新分析' : '分析这个标题') }}
+            </button>
+          </div>
+          <p class="hint">
+            先拆解标题与常规写法的差异，找出「高需求、低供给」的切入点，把一手信息补齐后再生成初稿。
+            这一步不写正文，只帮你想清楚「凭什么比网上已有的内容多说一点什么」。
+          </p>
+          <p v-if="incMsg" class="message" :class="incMsgType === 'err' ? 'err' : ''">{{ incMsg }}</p>
+
+          <div v-if="increment?.brief && !increment.brief.rawText" class="inc-body">
+            <!-- 充分度 -->
+            <div class="inc-readiness" :class="readinessClass">
+              <span>信息充分度</span>
+              <div class="inc-bar"><i :style="{ width: (increment.brief.readiness || 0) + '%' }"></i></div>
+              <b>{{ increment.brief.readiness || 0 }}/100</b>
+              <span v-if="(increment.brief.readiness || 0) < 60" class="inc-warn">信息偏少，建议先补一手材料</span>
+              <span v-else class="inc-ok">可以开写</span>
+            </div>
+
+            <div v-if="increment.brief.recommendation" class="inc-rec">
+              <b>建议切入：</b>{{ increment.brief.recommendation }}
+            </div>
+
+            <div v-if="increment.brief.differences.length" class="inc-block">
+              <h4>这个标题的差异点</h4>
+              <ul><li v-for="(d, i) in increment.brief.differences" :key="i">{{ d }}</li></ul>
+            </div>
+
+            <div v-if="increment.brief.points.length" class="inc-block">
+              <h4>高潜力低同质化切入点 <span class="inc-tip">勾选要写进正文的</span></h4>
+              <label v-for="(p, i) in increment.brief.points" :key="i" class="inc-point">
+                <input type="checkbox" :checked="incSelected.includes(p.angle)" @change="toggleAngle(p.angle)" />
+                <div>
+                  <b>{{ p.angle }}</b>
+                  <p v-if="p.why"><span class="inc-k">为什么少有人写透：</span>{{ p.why }}</p>
+                  <p v-if="p.gain"><span class="inc-k">读者能得到：</span>{{ p.gain }}</p>
+                  <p v-if="p.need"><span class="inc-k">需写实的信息：</span>{{ p.need }}</p>
+                </div>
+              </label>
+            </div>
+
+            <div v-if="increment.brief.saturated.length" class="inc-block inc-avoid">
+              <h4>已说烂，须回避</h4>
+              <ul><li v-for="(s, i) in increment.brief.saturated" :key="i">{{ s }}</li></ul>
+            </div>
+
+            <div v-if="increment.brief.infoChecklist.length" class="inc-block">
+              <h4>写前信息清单</h4>
+              <ul><li v-for="(c, i) in increment.brief.infoChecklist" :key="i">{{ c }}</li></ul>
+            </div>
+
+            <div class="inc-supp">
+              <label>我补充的一手信息 <span class="inc-tip">真实经历 / 数据 / 案例，AI 不会替你编造</span></label>
+              <textarea v-model="incSupplements" rows="4" placeholder="例如：我自己的实测数据、客户反馈、失败经验…这些会原样注入创作提示词"></textarea>
+            </div>
+            <div class="inc-footer">
+              <button class="btn primary small" :disabled="incSaving" @click="saveIncrement">
+                {{ incSaving ? '保存中…' : '保存选择与补充' }}
+              </button>
+              <span class="hint" style="margin:0">保存后，生成初稿会自动带上勾选的切入点和这些信息</span>
+            </div>
+          </div>
+
+          <div v-else-if="increment?.brief?.rawText" class="inc-raw">
+            <p class="hint">模型返回了非结构化结果，已原样保留：</p>
+            <pre>{{ increment.brief.rawText }}</pre>
+          </div>
+          <p v-else class="hint inc-empty">尚未分析。点右上角「分析这个标题」开始。</p>
+        </section>
+
         <!-- 编辑器 -->
         <section class="card" id="step-gen">
           <div class="editor-head">
@@ -48,7 +125,11 @@
           <div class="ai-hero">
             <div class="ai-hero-head">
               <span class="ai-hero-title">✨ AI 一键创作</span>
-              <span class="ai-hero-sub">基于本项目的标题、选题、账号策略与分析摘要自动成文</span>
+              <span class="ai-hero-sub">
+                {{ increment?.brief
+                  ? '已接入上方增量简报：会按勾选的切入点写，并回避已说烂角度'
+                  : '基于本项目的标题、选题、账号策略与分析摘要自动成文（建议先做增量分析）' }}
+              </span>
             </div>
             <div class="ai-hero-actions">
               <button class="btn primary ai-gen-main" :disabled="busy || genBusy" @click="gen('draft')">
@@ -531,6 +612,10 @@ import {
   type TextReviewDecision,
   type TextReviewRunItem,
   REVIEW_STATUS_LABELS,
+  getIncrement,
+  analyzeIncrement,
+  saveIncrementSelection,
+  type IncrementState,
 } from '../api/http';
 
 const route = useRoute();
@@ -553,6 +638,18 @@ const genStage = ref<ProjectStage>('draft');
 const genMsgType = ref<'ok' | 'err' | ''>('');
 const aiEnv = ref<{ llmConfigured: boolean; queueReady: boolean; model: string } | null>(null);
 const lastStagingVersion = ref<ContentVersionItem | null>(null);
+// 增量点分析：标题差异 → 低同质化切入点 → 一手信息补充
+const increment = ref<IncrementState | null>(null);
+const incSelected = ref<string[]>([]);
+const incSupplements = ref('');
+const incBusy = ref(false);
+const incSaving = ref(false);
+const incMsg = ref('');
+const incMsgType = ref<'ok' | 'err' | ''>('');
+const readinessClass = computed(() => {
+  const r = increment.value?.brief?.readiness ?? 0;
+  return r >= 70 ? 'good' : r >= 40 ? 'mid' : 'low';
+});
 let genPollTimer: ReturnType<typeof setInterval> | null = null;
 let pollTicks = 0;
 /** 通用后台任务轮询（润色/检测），与生成轮询互斥使用，避免多定时器叠加。 */
@@ -707,6 +804,60 @@ const reviewBadgeClass = computed(() => {
 function goBack() {
   // 直接回草稿箱（独立路由，强制项目页签），避免用户再手动切页签找刚编辑的草稿。
   router.push('/drafts');
+}
+
+// ============ 增量点分析 ============
+function applyIncrementState(s: IncrementState) {
+  increment.value = s;
+  incSelected.value = Array.isArray(s.selectedAngles) ? [...s.selectedAngles] : [];
+  incSupplements.value = s.supplements ?? '';
+}
+async function loadIncrement() {
+  try {
+    applyIncrementState(await getIncrement(projectId));
+  } catch {
+    // 首次加载失败不报错（项目可能还没分析过），静默即可
+  }
+}
+async function runIncrement() {
+  if (!projectId) return;
+  incBusy.value = true;
+  incMsg.value = '';
+  incMsgType.value = '';
+  try {
+    applyIncrementState(await analyzeIncrement(projectId));
+    incMsg.value = '分析完成：勾选要写进正文的切入点，补充你的一手信息后保存。';
+    incMsgType.value = 'ok';
+  } catch (e) {
+    incMsg.value = `分析失败：${(e as Error).message}`;
+    incMsgType.value = 'err';
+  } finally {
+    incBusy.value = false;
+  }
+}
+function toggleAngle(angle: string) {
+  const i = incSelected.value.indexOf(angle);
+  if (i >= 0) incSelected.value.splice(i, 1);
+  else incSelected.value.push(angle);
+}
+async function saveIncrement() {
+  incSaving.value = true;
+  incMsg.value = '';
+  try {
+    applyIncrementState(
+      await saveIncrementSelection(projectId, {
+        selectedAngles: incSelected.value,
+        supplements: incSupplements.value,
+      }),
+    );
+    incMsg.value = '已保存。接下来生成初稿会自动带上这些信息。';
+    incMsgType.value = 'ok';
+  } catch (e) {
+    incMsg.value = `保存失败：${(e as Error).message}`;
+    incMsgType.value = 'err';
+  } finally {
+    incSaving.value = false;
+  }
 }
 /** 流水线步骤：滚动定位到对应区块并短暂高亮。 */
 function scrollToStep(id: string) {
@@ -1514,6 +1665,7 @@ onMounted(() => {
   loadCustomTemplates();
   void loadAll();
   void loadAiEnv();
+  void loadIncrement();
 });
 onUnmounted(() => {
   stopGenPoll();
@@ -1650,6 +1802,10 @@ async function doMassPublish() {
   font-size: 11px;
   font-style: normal;
   font-weight: 700;
+}
+.pipe-step.pipe-done i {
+  background: var(--ok, #1d9e75);
+  color: #fff;
 }
 .pipe-arrow {
   color: var(--border-strong);
@@ -2908,4 +3064,63 @@ details[open] > .fold-summary {
   margin: 6px 0;
   padding-left: 20px;
 }
+
+/* ============ 增量点分析卡片 ============ */
+.inc-card { border-left: 3px solid var(--brand); }
+.inc-badge {
+  font-size: 11px; font-weight: 500; padding: 2px 7px; border-radius: 999px;
+  background: var(--brand-soft); color: var(--brand-ink); margin-left: 6px;
+}
+.inc-body { margin-top: 14px; }
+.inc-readiness {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: 10px 12px; border-radius: 8px; background: var(--bg-soft, #f7f8fa); font-size: 12px;
+}
+.inc-readiness b { font-size: 13px; }
+.inc-bar {
+  flex: 1; min-width: 100px; height: 8px; border-radius: 999px;
+  background: var(--border); overflow: hidden;
+}
+.inc-bar i { display: block; height: 100%; border-radius: 999px; background: var(--brand); }
+.inc-readiness.good .inc-bar i { background: #1d9e75; }
+.inc-readiness.mid .inc-bar i { background: #ef9f27; }
+.inc-readiness.low .inc-bar i { background: #e5484d; }
+.inc-warn { color: #e5484d; font-weight: 500; }
+.inc-ok { color: #1d9e75; font-weight: 500; }
+.inc-rec {
+  margin-top: 12px; padding: 10px 12px; border-radius: 8px;
+  background: var(--brand-soft); font-size: 13px; line-height: 1.6;
+}
+.inc-block { margin-top: 16px; }
+.inc-block h4 {
+  margin: 0 0 8px; font-size: 13px; font-weight: 600;
+  display: flex; align-items: center; gap: 8px;
+}
+.inc-block ul { margin: 0; padding-left: 18px; }
+.inc-block li { font-size: 13px; line-height: 1.7; }
+.inc-tip { font-size: 11px; font-weight: 400; color: var(--muted); }
+.inc-avoid { padding: 10px 12px; border-radius: 8px; background: rgba(229, 72, 77, 0.07); }
+.inc-avoid h4 { color: #e5484d; }
+.inc-point {
+  display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px;
+  border: 1px solid var(--border); border-radius: 8px; margin-bottom: 8px; cursor: pointer;
+}
+.inc-point:hover { border-color: var(--brand); }
+.inc-point input { margin-top: 3px; }
+.inc-point b { font-size: 13px; }
+.inc-point p { margin: 4px 0 0; font-size: 12px; line-height: 1.6; color: var(--muted); }
+.inc-k { color: var(--text, var(--brand-ink)); font-weight: 500; }
+.inc-supp { margin-top: 16px; }
+.inc-supp label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+.inc-supp textarea {
+  width: 100%; box-sizing: border-box; padding: 10px; border-radius: 8px;
+  border: 1px solid var(--border); background: var(--panel); color: var(--text);
+  font-size: 13px; font-family: inherit; line-height: 1.6; resize: vertical;
+}
+.inc-footer { display: flex; align-items: center; gap: 12px; margin-top: 12px; flex-wrap: wrap; }
+.inc-raw pre {
+  white-space: pre-wrap; word-break: break-word; font-size: 12px;
+  padding: 10px; border-radius: 8px; background: var(--bg-soft, #f7f8fa);
+}
+.inc-empty { margin-top: 12px; }
 </style>

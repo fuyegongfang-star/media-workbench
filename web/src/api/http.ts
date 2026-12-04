@@ -3884,3 +3884,70 @@ export function updatePromptTemplate(
 export function deletePromptTemplate(id: string): Promise<{ ok: boolean }> {
   return promptTemplateFetch(`/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
+// ============ 增量点分析（低创作度治理）============
+
+export interface IncrementPoint {
+  angle: string;
+  why: string;
+  need: string;
+  gain: string;
+}
+export interface IncrementBrief {
+  differences: string[];
+  points: IncrementPoint[];
+  saturated: string[];
+  infoChecklist: string[];
+  readiness: number;
+  recommendation: string;
+  rawText?: string;
+}
+export interface IncrementState {
+  brief: IncrementBrief | null;
+  selectedAngles: string[];
+  supplements: string;
+  model?: string;
+}
+
+async function incrementFetch<T>(path: string, init?: RequestInit, timeoutMs = 60000): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(`/${apiPrefix()}/content-projects${path}`, {
+      ...init,
+      headers: { 'Content-Type': 'application/json', ...authHeader(), ...(init?.headers ?? {}) },
+      signal: controller.signal,
+    });
+    if (res.status === 401) throw new Error('登录状态已失效，请重新登录');
+    if (!res.ok) {
+      const detail = (await res.json().catch(() => ({}))) as { message?: string };
+      throw new Error(detail.message || `HTTP ${res.status}`);
+    }
+    return (await res.json()) as T;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** 读取当前增量简报与用户勾选。 */
+export function getIncrement(projectId: string): Promise<IncrementState> {
+  return incrementFetch(`/${encodeURIComponent(projectId)}/increment`);
+}
+
+/** 运行增量点分析（同步 LLM，标题差异 → 低同质化切入点 → 信息清单）。 */
+export function analyzeIncrement(projectId: string, model?: string): Promise<IncrementState> {
+  return incrementFetch(`/${encodeURIComponent(projectId)}/increment/analyze`, {
+    method: 'POST',
+    body: JSON.stringify({ model }),
+  });
+}
+
+/** 保存勾选的切入点与作者补充的一手信息。 */
+export function saveIncrementSelection(
+  projectId: string,
+  body: { selectedAngles: string[]; supplements: string },
+): Promise<IncrementState> {
+  return incrementFetch(`/${encodeURIComponent(projectId)}/increment/selection`, {
+    method: 'PATCH',
+    body: JSON.stringify(body),
+  });
+}

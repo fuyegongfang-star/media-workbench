@@ -101,6 +101,7 @@ enum PromptTaskType {
   article_edit
   polish
   caption_gen
+  increment_brief // 增量点分析（低创作度治理）：标题差异拆解 → 低同质化切入点 → 信息清单
 }
 
 enum TopicStatus {

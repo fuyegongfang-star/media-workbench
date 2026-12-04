@@ -79,6 +79,28 @@ export class UpdateContentProjectDto {
   plannedPublishAt?: string;
 }
 
+/** 增量点分析：可选覆盖模型。 */
+export class AnalyzeIncrementDto {
+  @IsOptional()
+  @IsString()
+  model?: string;
+}
+
+/** 保存增量简报的用户勾选与一手信息补充。 */
+export class SaveIncrementSelectionDto {
+  /** 勾选的切入点名称（对应简报 points[].angle）。 */
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  selectedAngles?: string[];
+
+  /** 作者补充的一手信息（真实经历/数据/案例，AI 不得编造）。 */
+  @IsOptional()
+  @IsString()
+  @Length(0, 8000)
+  supplements?: string;
+}
+
 /** T3.4 显式「保存版本」：写一条 ContentVersion（默认 source=manual）。 */
 export class SaveVersionDto {
   /** 版本正文（Markdown）。必填。 */

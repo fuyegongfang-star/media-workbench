@@ -8,6 +8,7 @@ import { TitleCandidateController } from './title/title-candidate.controller';
 import { TitleCandidateService } from './title/title-candidate.service';
 import { TopicTitleGenerateService } from './generation/topic-title-generate.service';
 import { ArticleGenerateService } from './generation/article-generate.service';
+import { IncrementService } from './generation/increment.service';
 import { ContentProjectController } from './project/content-project.controller';
 import { ContentProjectService } from './project/content-project.service';
 import { PublishController } from './publish/publish.controller';
@@ -38,6 +39,7 @@ import { BatchService } from './batch/batch.service';
     TitleCandidateService,
     TopicTitleGenerateService,
     ArticleGenerateService,
+    IncrementService,
     ContentProjectService,
     PublishService,
     WeChatPublishProvider,

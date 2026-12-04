@@ -28,15 +28,20 @@ export const DEFAULT_ARTICLE_DRAFT_USER_TEMPLATE = `请根据以下信息撰写�
 切入角度：{{topicAngle}}
 标签：{{topicTags}}
 
-# 账号策略摘要
+# 账号策略摘要（仅参考调性，不要照搬其中的结构范式）
 {{strategySummary}}
 
-# 对标分析摘要
+# 对标分析摘要（仅用于识别「已说烂」的角度，严禁照搬其钩子/论点/结构）
 {{analysisSummary}}
 
+# 增量写作要求（最高优先级）
+{{incrementBrief}}
+
 要求：
-- 开篇有钩子，结构清晰（痛点引入-观点展开-案例佐证-行动号召），结尾有落点；
+- 必须提供上文「增量写作要求」里列出的新信息，不得用常识复述或同义改写凑篇幅；
+- 结构服务于论点，不要套用固定模板；开篇直接给出你的独特判断或具体场景；
 - 语言符合账号调性，避免极限词与夸大诱导表述（合规）；
+- 只使用给定事实，不确定的数据/案例不要编造，宁可写明「待补充」；
 - 直接输出 Markdown 正文，不要包含 \`\`\` 代码块与额外解释。`;
 
 const ARTICLE_EDIT_SYSTEM =
@@ -64,6 +69,8 @@ export interface ArticleContext {
   topicTags: string;
   strategySummary: string;
   analysisSummary: string;
+  /** 增量简报文本（由勾选的切入点 + 一手信息渲染）；缺省时用温和兜底提示。 */
+  incrementBrief: string;
   currentContent: string;
   action: string;
 }
@@ -83,7 +90,14 @@ export function renderArticleDraftMessages(ctx: ArticleContext, template?: strin
     .replace(/\{\{\s*topicAngle\s*\}\}/g, safe(ctx.topicAngle, '（未指定）'))
     .replace(/\{\{\s*topicTags\s*\}\}/g, safe(ctx.topicTags, '（无）'))
     .replace(/\{\{\s*strategySummary\s*\}\}/g, safe(ctx.strategySummary, '（暂无策略）'))
-    .replace(/\{\{\s*analysisSummary\s*\}\}/g, safe(ctx.analysisSummary, '（暂无对标分析）'));
+    .replace(/\{\{\s*analysisSummary\s*\}\}/g, safe(ctx.analysisSummary, '（暂无对标分析）'))
+    .replace(
+      /\{\{\s*incrementBrief\s*\}\}/g,
+      safe(
+        ctx.incrementBrief,
+        '（尚未做增量点分析。请围绕选题给出自己的判断与具体信息，避免复述常识。）',
+      ),
+    );
   return [
     { role: 'system', content: ARTICLE_DRAFT_SYSTEM },
     { role: 'user', content: user },

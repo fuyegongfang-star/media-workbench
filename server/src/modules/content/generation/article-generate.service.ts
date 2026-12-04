@@ -14,6 +14,7 @@ import {
   type ArticleContext,
   type ArticleStage,
 } from './article.prompt';
+import { renderIncrementBriefForDraft, type IncrementBrief } from './increment.prompt';
 
 interface ArticleGenPayload {
   projectId: string;
@@ -151,6 +152,14 @@ export class ArticleGenerateService implements OnModuleInit {
     const topicTags = Array.isArray(topic['tags'])
       ? (topic['tags'] as unknown[]).map(String).join('、')
       : '';
+    // 增量简报：按用户勾选切入点 + 一手补充信息渲染，注入正文 prompt（低创作度治理）。
+    const incBrief = snap['incrementBrief'] as IncrementBrief | undefined;
+    const incrementBrief = incBrief
+      ? renderIncrementBriefForDraft(incBrief, {
+          selectedAngles: (snap['incrementSelected'] as string[] | undefined) ?? [],
+          supplements: typeof snap['incrementSupplements'] === 'string' ? snap['incrementSupplements'] : '',
+        })
+      : '';
     const action = stage === 'draft' ? '' : ARTICLE_EDIT_ACTIONS[stage];
     return {
       title,
@@ -161,6 +170,7 @@ export class ArticleGenerateService implements OnModuleInit {
       topicTags,
       strategySummary,
       analysisSummary,
+      incrementBrief,
       currentContent,
       action,
     };

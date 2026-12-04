@@ -6,7 +6,8 @@ import { ContentProjectService } from './content-project.service';
 import { TextReviewService } from '../detection/text-review.service';
 import { PolishService } from '../polish/polish.service';
 import { ComplianceService } from '../compliance/compliance.service';
-import { CreateFromTitleDto, ComplianceCheckDto, DetectVersionDto, GenerateProjectDto, PolishProjectDto, RecordPublicationDto, ReviewDecisionDto, SaveVersionDto, SendBackReviewDto, SubmitForReviewDto, UpdateContentProjectDto, UpdateReviewChecklistDto } from './content-project.dto';
+import { IncrementService } from '../generation/increment.service';
+import { AnalyzeIncrementDto, CreateFromTitleDto, ComplianceCheckDto, DetectVersionDto, GenerateProjectDto, PolishProjectDto, RecordPublicationDto, ReviewDecisionDto, SaveIncrementSelectionDto, SaveVersionDto, SendBackReviewDto, SubmitForReviewDto, UpdateContentProjectDto, UpdateReviewChecklistDto } from './content-project.dto';
 
 /**
  * 内容项目资源（T3.2 起）。
@@ -21,6 +22,7 @@ export class ContentProjectController {
     private readonly textReview: TextReviewService,
     private readonly polish: PolishService,
     private readonly compliance: ComplianceService,
+    private readonly increment: IncrementService,
   ) {}
 
   /** T3.2：选中标题一键建内容项目（自动继承账号/策略/选题/标题 + 快照分析摘要与提示词模板版本）。 */
@@ -72,6 +74,36 @@ export class ContentProjectController {
     @CurrentUser() user: AuthTokenPayload,
   ) {
     return this.svc.generate(id, dto.stage, dto.model, user?.sub);
+  }
+
+  // ============ 增量点分析（低创作度治理）============
+
+  /** 读取当前增量简报与用户勾选。 */
+  @Get(':id/increment')
+  getIncrement(@Param('id') id: string) {
+    return this.increment.get(id);
+  }
+
+  /** 运行增量点分析（同步 LLM：标题差异 → 低同质化切入点 → 信息清单 → 充分度）。 */
+  @Post(':id/increment/analyze')
+  analyzeIncrement(
+    @Param('id') id: string,
+    @Body() dto: AnalyzeIncrementDto,
+    @CurrentUser() user: AuthTokenPayload,
+  ) {
+    return this.increment.analyze(id, { model: dto.model, userId: user?.sub });
+  }
+
+  /** 保存勾选的切入点与作者补充的一手信息（生成初稿时注入）。 */
+  @Patch(':id/increment/selection')
+  saveIncrementSelection(
+    @Param('id') id: string,
+    @Body() dto: SaveIncrementSelectionDto,
+  ) {
+    return this.increment.saveSelection(id, {
+      selectedAngles: dto.selectedAngles,
+      supplements: dto.supplements,
+    });
   }
 
   /** 更新内容项目（自动保存 workingContent / 状态流转）。 */
