@@ -423,6 +423,7 @@
           <button class="btn small ghost" :disabled="testingProvider === p.id" @click="testSavedProvider(p)">
             {{ testingProvider === p.id ? '测试中…' : '测试连接' }}
           </button>
+          <button class="btn small ghost" @click="editProvider(p)">{{ editingProviderId === p.id ? '编辑中' : '编辑' }}</button>
           <button class="btn small ghost" @click="toggleProvider(p)">{{ p.enabled ? '停用' : '启用' }}</button>
           <button class="btn small ghost" @click="removeProvider(p)">删除</button>
         </div>
@@ -434,6 +435,11 @@
       <p v-if="!providers.length" class="hint">尚未配置任何供应商。没有供应商时雷达标题用模板兜底，AI 相关任务会如实报「待配置」。</p>
 
       <div class="provider-form">
+        <div v-if="editingProviderId" class="row" style="align-items:center;margin-bottom:6px">
+          <span class="pill">正在编辑：{{ providerForm.label || providerForm.provider }}</span>
+          <button class="btn small ghost" @click="cancelProviderEdit">取消编辑</button>
+          <span class="hint">API Key 留空即保持原密钥；要换密钥直接填新值。</span>
+        </div>
         <div class="row">
           <div class="field" style="flex:1;min-width:140px"><label>供应商标识</label><input v-model="providerForm.provider" class="input" placeholder="deepseek" /></div>
           <div class="field" style="flex:1;min-width:140px"><label>显示名称</label><input v-model="providerForm.label" class="input" placeholder="DeepSeek" /></div>
@@ -445,11 +451,13 @@
           <div class="field" style="width:140px"><label>月预算（0=不限）</label><input v-model.number="providerForm.monthlyBudget" class="input" type="number" min="0" /></div>
         </div>
         <div class="row">
-          <button class="btn primary" :disabled="savingProvider" @click="addProvider">{{ savingProvider ? '保存中…' : '新增 / 覆盖' }}</button>
+          <button class="btn primary" :disabled="savingProvider" @click="addProvider">
+            {{ savingProvider ? '保存中…' : editingProviderId ? '保存修改' : '新增 / 覆盖' }}
+          </button>
           <button class="btn" :disabled="testingProvider === 'form'" @click="testFormProvider">
             {{ testingProvider === 'form' ? '测试中…' : '测试连接（不保存）' }}
           </button>
-          <span class="hint">按「供应商标识 + 模型」唯一；同标识同模型再次提交会覆盖配置。</span>
+          <span class="hint">{{ editingProviderId ? '保存后仍保持当前启用/停用状态。' : '按「供应商标识 + 模型」唯一；同标识同模型再次提交会覆盖配置。' }}</span>
         </div>
         <div v-if="providerTest" class="provider-test" :class="providerTest.ok ? 'ok' : 'err'">
           <b>{{ providerTest.ok ? '连接成功' : '连接失败' }}</b>
@@ -649,9 +657,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, reactive, ref } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import { systemSections } from '../router';
+import { buildProviderBody, emptyProviderForm, fillProviderForm, validateProviderForm } from '../utils/provider-form';
 import SettingsHeader from '../components/SettingsHeader.vue';
 import SecretInput from '../components/SecretInput.vue';
 import PromptTemplatesPanel from '../components/PromptTemplatesPanel.vue';
@@ -1087,6 +1096,7 @@ const providerForm = reactive({
 const savingProvider = ref(false);
 const testingProvider = ref(''); // 'form' 或已保存供应商 id
 const providerTest = ref<ProviderTestResult | null>(null);
+const editingProviderId = ref(''); // 非空表示处于编辑模式，指向正在编辑的供应商 id
 
 /** 测试已保存供应商：服务端解密库里的密钥，前端始终看不到明文。 */
 async function testSavedProvider(p: ProviderView) {
@@ -1150,26 +1160,45 @@ async function loadProviders() {
   }
 }
 
+/** 点「编辑」：把已保存配置回填到表单。密钥不回显明文，留空表示保持原密钥。 */
+function editProvider(p: ProviderView) {
+  editingProviderId.value = p.id;
+  Object.assign(providerForm, fillProviderForm(p));
+  providerTest.value = null;
+  nextTick(() => {
+    document.getElementById('llm-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+}
+
+function cancelProviderEdit() {
+  editingProviderId.value = '';
+  Object.assign(providerForm, emptyProviderForm());
+  providerTest.value = null;
+}
+
 async function addProvider() {
-  if (!providerForm.provider || !providerForm.model || !providerForm.label) {
-    message.value = '请填写供应商标识、显示名称与模型';
+  const invalid = validateProviderForm(providerForm);
+  if (invalid) {
+    message.value = invalid;
     messageType.value = 'err';
     return;
   }
   savingProvider.value = true;
+  const wasEditing = Boolean(editingProviderId.value);
   try {
-    await saveProvider({
-      provider: providerForm.provider.trim(),
-      label: providerForm.label.trim(),
-      model: providerForm.model.trim(),
-      baseUrl: providerForm.baseUrl.trim() || undefined,
-      apiKey: providerForm.apiKey || undefined,
-      monthlyBudget: providerForm.monthlyBudget || 0,
-      enabled: true,
-    });
-    providerForm.apiKey = '';
+    // 密钥三态：编辑时留空 → 不传该字段保持原密钥；填了新值 → 加密替换。
+    const body = buildProviderBody(providerForm, Boolean(providerForm.apiKey.trim()));
+    if (editingProviderId.value) {
+      // 局部更新：不传 enabled，保持当前启用/停用状态。
+      await updateProvider(editingProviderId.value, body);
+    } else {
+      await saveProvider({ ...body, enabled: true });
+    }
     await loadProviders();
-    message.value = '供应商已保存（密钥已加密入库，列表仅显示脱敏串）';
+    cancelProviderEdit();
+    message.value = wasEditing
+      ? '供应商配置已更新（密钥已加密入库）'
+      : '供应商已保存（密钥已加密入库，列表仅显示脱敏串）';
     messageType.value = 'ok';
   } catch (e) {
     message.value = `保存供应商失败：${(e as Error).message}`;
