@@ -80,7 +80,6 @@ SELECT
   true,
   NOW(),
   NOW()
-)
 WHERE EXISTS (SELECT 1 FROM "prompt_templates" WHERE task_type = 'article_draft' AND platform = 'wechat');
 
 -- 禁用旧的 article_draft 版本（保留记录，GenerationRun.promptTemplateVersionId 仍可引用）
