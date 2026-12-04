@@ -180,10 +180,30 @@ export class InsightService {
   async getRun(id: string): Promise<InsightResult & { insightId: string; status: string }> {
     const row = await this.prisma.client.analysisInsight.findFirst({ where: { id } });
     if (!row) throw new NotFoundException(`分析记录不存在：${id}`);
+    const result = row.result as unknown as InsightResult;
+    // 清洗四字段以库里的当前素材为准：老素材回填 / 用户补填发文账号后，
+    // 从「最近分析」点开旧记录也能看到真实数据，而不是分析当刻的空值定格。
+    const rows = await this.prisma.client.sourceMaterial.findMany({
+      where: { referenceAccountId: row.referenceAccountId, deletedAt: null },
+      orderBy: [{ publishedAt: 'desc' }, { importedAt: 'desc' }],
+      take: MAX_MATERIALS,
+      select: {
+        id: true, title: true, body: true, publishedBy: true, publishedAt: true,
+      },
+    });
     return {
+      ...result,
       insightId: row.id,
       status: row.status,
-      ...(row.result as unknown as InsightResult),
+      materialCount: rows.length,
+      materials: rows.map((m) => ({
+        id: m.id,
+        publishedBy: m.publishedBy ?? null,
+        publishedAt: m.publishedAt ? m.publishedAt.toISOString() : null,
+        title: m.title,
+        excerpt: (m.body ?? '').replace(/\s+/g, ' ').slice(0, 80),
+        bodyLength: (m.body ?? '').length,
+      })),
     };
   }
 
