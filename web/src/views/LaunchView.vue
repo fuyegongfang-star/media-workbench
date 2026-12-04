@@ -142,6 +142,9 @@
               <input v-model="imagePicker[t.id].caption" type="text" placeholder="配文（可选）" />
               <button class="btn" type="button" :disabled="busy || !imagePicker[t.id].assetId" @click="addImage(t)">添加图片</button>
             </div>
+            <p v-if="!mediaAssets.length" class="muted small" style="margin: 6px 0 0">
+              媒体库暂无图片，可先跳过配图继续；当前媒体资源需通过接口上传，本页暂不提供上传入口。
+            </p>
             <div v-else class="muted small">图片组加载中…</div>
           </div>
         </div>

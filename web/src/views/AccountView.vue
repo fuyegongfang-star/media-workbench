@@ -202,7 +202,10 @@
             </tr>
           </tbody>
         </table>
-        <p v-else-if="!referenceError && !referenceLoading" class="hint">暂无对标账号。前往「对标分析」页新建或批量导入。</p>
+        <div v-else-if="!referenceError && !referenceLoading" class="hint">
+          暂无对标账号。
+          <router-link to="/analysis?focus=import-accounts">去「对标分析」新建或批量导入 →</router-link>
+        </div>
       </section>
     </template>
 

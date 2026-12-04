@@ -57,6 +57,7 @@
       </div>
 
       <div v-if="error" class="message err">{{ error }}</div>
+      <p v-if="copyMsg" class="hint">{{ copyMsg }}</p>
 
       <table v-if="result.items.length" class="tbl">
         <thead>
@@ -91,12 +92,20 @@
               <button class="btn xs ghost" @click="toggleArchive(m)">{{ m.archived ? '取消归档' : '归档' }}</button>
               <button class="btn xs ghost" @click="openTagEditor(m)">标签</button>
               <button class="btn xs ghost" @click="openGraph(m)">关系</button>
+              <button class="btn xs ghost" @click="copyMaterialId(m)" title="复制完整素材 ID，供高级手填场景使用">复制 ID</button>
               <button class="btn xs danger" @click="removeMaterial(m)">删除</button>
             </td>
           </tr>
         </tbody>
       </table>
-      <p v-else-if="!error" class="empty">暂无素材（待 PG 环境联调，或当前筛选无命中）。</p>
+      <div v-else-if="!error" class="empty-cta">
+        <p class="empty">还没有素材，或当前筛选没有命中。</p>
+        <p class="hint">先把对标账号的文章导进来，才能做拆解、生成选题。导入支持粘贴文本，也可以选 / 拖入 CSV、JSON、Markdown、Excel 文件。</p>
+        <div class="empty-cta-actions">
+          <router-link class="btn primary" to="/analysis">去导入对标文章 →</router-link>
+          <button class="btn ghost" type="button" @click="load(1)">重新查询</button>
+        </div>
+      </div>
 
       <div v-if="result.total > 0" class="pager">
         <button class="btn ghost" :disabled="result.page <= 1 || loading" @click="load(result.page - 1)">上一页</button>
@@ -198,6 +207,17 @@ const q = reactive<Record<string, string>>({
 
 const tagEditor = ref<MaterialListItem | null>(null);
 const tagInput = ref('');
+const copyMsg = ref('');
+
+/** 拆解等高级场景需要完整素材 ID，列表此前只显示 8 位截断，这里给可复制的入口。 */
+async function copyMaterialId(m: MaterialListItem) {
+  try {
+    await navigator.clipboard.writeText(m.id);
+    copyMsg.value = `已复制完整素材 ID：${m.id}`;
+  } catch {
+    copyMsg.value = `完整素材 ID：${m.id}（浏览器不允许自动复制，请手动选中）`;
+  }
+}
 
 function short(s: string | null | undefined, n = 12): string {
   if (!s) return '—';
@@ -361,6 +381,10 @@ onMounted(async () => {
 .btn.ghost { background: transparent; }
 .btn.danger { color: var(--danger); border-color: #eabeb8; }
 .btn.xs { padding: 3px 8px; font-size: 12px; }
+.empty-cta { padding: 16px 0; }
+.empty-cta .hint { margin: 0 0 4px; line-height: 1.6; }
+.empty-cta-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+.empty-cta-actions .btn { text-decoration: none; display: inline-block; }
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .tabs { display: flex; gap: 8px; align-items: center; }
 .tab { background: var(--panel); color: var(--muted); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); padding: 6px 14px; cursor: pointer; }

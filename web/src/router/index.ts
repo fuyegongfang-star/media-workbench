@@ -65,6 +65,7 @@ export const navGroups: NavGroup[] = [
       { path: '/system/site', label: '站点设置', icon: '⚙' },
       { path: '/system/users', label: '用户与权限', icon: '♧' },
       { path: '/system/ai', label: 'AI 与密钥', icon: '⚿' },
+      { path: '/system/prompts', label: '提示词模板', icon: '✎' },
       { path: '/system/notifications', label: '通知与告警', icon: '◔' },
       { path: '/system/ops', label: '版本与运维', icon: '⟳' },
       { path: '/system/guide', label: '使用教程', icon: '？' },

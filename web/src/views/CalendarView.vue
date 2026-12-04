@@ -30,9 +30,13 @@
     </div>
 
     <p v-if="error" class="error">请求失败：{{ error }}</p>
-    <p v-else-if="!loading && totalInView === 0" class="hint">
-      当前范围内暂无排期项。为选题设置「计划日」、为内容项目设置「计划发布日」、为起号任务设置「计划日」后，将自动出现在日历中。
-    </p>
+    <div v-else-if="!loading && totalInView === 0" class="hint">
+      <p>当前范围内暂无排期项。为选题设置「计划日」、为内容项目设置「计划发布日」、为起号任务设置「计划日」后，将自动出现在日历中。</p>
+      <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-top: 8px">
+        <router-link class="btn" to="/content">去选题 / 内容项目 →</router-link>
+        <router-link class="btn" to="/launch">去起号计划 →</router-link>
+      </div>
+    </div>
 
     <!-- 月历视图 -->
     <div v-if="viewMode === 'month' && !error" class="month">

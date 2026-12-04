@@ -121,6 +121,15 @@
         <input v-model.number="form.unfollowCount" class="inp num" type="number" min="0" placeholder="取关" />
         <button class="btn" type="button" :disabled="saving || !form.contentProjectId" @click="save">保存</button>
       </div>
+      <div v-if="projectsError" class="hint error">
+        内容项目列表加载失败：{{ projectsError }}
+        <button class="btn ghost" type="button" @click="loadProjects">重试</button>
+        <router-link to="/content">去内容项目 →</router-link>
+      </div>
+      <div v-else-if="!projectsLoading && !projects.length" class="hint">
+        还没有可选的内容项目。手动录入指标需要先有项目，
+        <router-link to="/drafts">去草稿箱 / 内容项目</router-link>创建后再回来。
+      </div>
       <div v-if="formMsg" class="hint" :class="formErr ? 'error' : ''">{{ formMsg }}</div>
     </div>
   </div>
@@ -157,6 +166,7 @@ const filters = reactive({ ownedAccountId: '', dateFrom: '', dateTo: '' });
 
 const projects = ref<{ id: string; title: string | null }[]>([]);
 const projectsLoading = ref(false);
+const projectsError = ref('');
 
 const form = reactive({
   contentProjectId: '',
@@ -209,10 +219,13 @@ async function loadList(): Promise<void> {
 
 async function loadProjects(): Promise<void> {
   projectsLoading.value = true;
+  projectsError.value = '';
   try {
     projects.value = await fetchPublishedProjects();
-  } catch {
+  } catch (e) {
     projects.value = [];
+    // 此前静默吞掉错误，导致下拉永远为空、保存按钮永久禁用且用户不知道原因
+    projectsError.value = e instanceof Error ? e.message : String(e);
   } finally {
     projectsLoading.value = false;
   }

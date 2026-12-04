@@ -138,6 +138,12 @@ async function submit() {
         </label>
       </div>
 
+      <p class="muted id-hint">
+        ID 从对应列表复制：<router-link to="/content">选题 / 标题候选 / 内容项目</router-link>、
+        <router-link to="/library">素材库（复制 ID）</router-link>。
+        本页只做批量状态变更 / 打标签，不负责生成 ID。
+      </p>
+
       <label class="field block">
         <span>目标 ID（每行 / 逗号 / 空格 分隔，最多 200 个）</span>
         <textarea v-model="idsText" rows="6" placeholder="id-1&#10;id-2&#10;id-3"></textarea>
@@ -193,6 +199,14 @@ async function submit() {
 .muted {
   color: var(--muted);
   font-size: 13px;
+}
+.id-hint {
+  margin: 4px 0 12px;
+  line-height: 1.6;
+}
+.id-hint a {
+  color: var(--brand);
+  text-decoration: underline;
 }
 .card {
   background: var(--panel);

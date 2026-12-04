@@ -200,9 +200,13 @@
           </tr>
         </tbody>
       </table>
-      <p v-else-if="!loadingP" class="hint">
-        没有匹配的草稿。可换个关键词或状态筛选，或到「标题管理」选中标题后点「建内容项目」新建。
-      </p>
+      <div v-else-if="!loadingP" class="hint">
+        <p>没有匹配的草稿。可换个关键词或状态筛选，或到「标题管理」选中标题后点「建内容项目」新建。</p>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px">
+          <button class="btn sm" type="button" @click="tab = 'titles'">去标题管理 →</button>
+          <router-link class="btn sm" to="/analysis?focus=decompose">从对标拆解开始 →</router-link>
+        </div>
+      </div>
     </section>
   </div>
 </template>
@@ -538,6 +542,9 @@ onMounted(async () => {
     if (t) await openTitles(t);
   } else if (qTab === 'projects' || route.path === '/drafts') {
     openProjects();
+  } else if (qTab === 'topics' || qTab === 'titles') {
+    // 流水线 / 拆解结果会带 ?tab=topics 跳进来，显式落到选题页签
+    tab.value = 'topics';
   }
 });
 
