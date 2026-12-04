@@ -63,6 +63,21 @@ test('cleanMaterialRow: 文件名兜底日期、账号名兜底、无日期不�
   assert.equal(none.publishedBy, null);
 });
 
+test('cleanMaterialRow: 公众号导出「原创账号名+日期」连写也能识别', () => {
+  const r = cleanMaterialRow({
+    title: '一辈子和射手座吵吵闹闹相伴',
+    body: '一辈子和射手座吵吵闹闹相伴 原创晚晚晴星座2026-05-25 06:20:00广东\n两人性格都直爽随性。',
+  });
+  assert.equal(r.publishedBy, '晚晚晴星座');
+  assert.equal(r.publishedAt, '2026-05-25T00:00:00.000Z');
+});
+
+test('cleanMaterialRow: 「原创深度好文」无日期时不误判为账号', () => {
+  const r = cleanMaterialRow({ title: '标题', body: '原创深度好文\n正文内容。' });
+  assert.equal(r.publishedBy, null);
+  assert.equal(r.publishedAt, null);
+});
+
 test('cleanMaterialRow: 导入显式列优先于正文识别', () => {
   const r = cleanMaterialRow({
     title: '标题',
