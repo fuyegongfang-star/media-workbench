@@ -18,6 +18,38 @@
       业务数据暂时不可用，请稍后重试；服务状态可到「系统管理 → 版本与运维」查看。
     </p>
 
+    <!-- 创作流水线：从对标到成稿的引导式入口 -->
+    <section class="ov-flow card">
+      <div class="ov-flow-head">
+        <div>
+          <h2 class="ov-flow-title">创作流水线</h2>
+          <p class="ov-flow-sub">从对标文章到成稿，跟着这 4 步走。点击卡片直接跳到对应环节，完成后会自动点亮下一步。</p>
+        </div>
+        <div class="ov-flow-progress">
+          <span class="ov-flow-progress-num">{{ flowProgress }}%</span>
+          <div class="ov-flow-progress-track"><div class="ov-flow-progress-fill" :style="{ width: flowProgress + '%' }"></div></div>
+          <span class="ov-flow-progress-label">已完成 {{ flowDoneCount }}/4 步</span>
+        </div>
+      </div>
+      <div class="ov-flow-steps">
+        <template v-for="(step, i) in flowSteps" :key="step.key">
+          <router-link class="ov-flow-step" :class="{ current: step.isCurrent, done: step.done }" :to="step.to">
+            <span class="ov-flow-step-no">{{ step.isCurrent ? '▶' : (step.done ? '✓' : step.index) }}</span>
+            <span class="ov-flow-step-body">
+              <b>{{ step.title }}</b>
+              <small>{{ step.subtitle }}</small>
+              <em :class="{ 'has-data': step.done }">
+                {{ step.done ? `已产出 ${step.count} ${step.countUnit}` : `还没有${step.countUnit.replace('个', '').replace('条', '').replace('次', '')}` }}
+              </em>
+            </span>
+            <span class="ov-flow-step-cta">{{ step.cta }} →</span>
+          </router-link>
+          <span v-if="i < flowSteps.length - 1" class="ov-flow-arrow">›</span>
+        </template>
+      </div>
+      <p class="ov-flow-foot">小提示：第 1、2 步都在「对标分析」页；第 3、4 步在「内容项目 / 草稿箱」。深度玩法见 <router-link to="/system/guide">使用教程</router-link>。</p>
+    </section>
+
     <!-- 核心 KPI -->
     <div class="ov-kpis">
       <div class="ov-kpi card">
@@ -135,11 +167,30 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
-import { fetchBusinessOverview, type BusinessOverview } from '../api/http';
+import {
+  fetchBusinessOverview,
+  fetchReferenceAccounts,
+  listAnalysisRuns,
+  type BusinessOverview,
+} from '../api/http';
+import { buildPipelineSteps, pipelineProgress } from '../utils/pipeline';
 
 const data = ref<BusinessOverview | null>(null);
+const refAccountCount = ref(0);
+const analysisRunCount = ref(0);
 const error = ref('');
 const loading = ref(false);
+
+const flowSteps = computed(() =>
+  buildPipelineSteps({
+    referenceAccounts: refAccountCount.value,
+    analysisRuns: analysisRunCount.value,
+    topics: n(data.value?.topics.total),
+    projects: n(data.value?.projects.total),
+  }),
+);
+const flowProgress = computed(() => pipelineProgress(flowSteps.value));
+const flowDoneCount = computed(() => flowSteps.value.filter((s) => s.done).length);
 
 const STATUS_LABELS: Record<string, string> = {
   TOPIC_SELECTING: '选题待定',
@@ -199,14 +250,22 @@ function formatTime(iso: string | undefined): string {
 async function load(): Promise<void> {
   loading.value = true;
   error.value = '';
-  try {
-    data.value = await fetchBusinessOverview();
-  } catch (cause: unknown) {
+  const [overview, accounts, runs] = await Promise.allSettled([
+    fetchBusinessOverview(),
+    fetchReferenceAccounts(),
+    listAnalysisRuns(),
+  ]);
+  // 流水线计数是锦上添花：任一接口失败只降级为 0，不影响主数据展示。
+  if (overview.status === 'fulfilled') data.value = overview.value;
+  else {
     data.value = null;
-    error.value = cause instanceof Error ? cause.message : String(cause);
-  } finally {
-    loading.value = false;
+    error.value = overview.reason instanceof Error ? overview.reason.message : String(overview.reason);
   }
+  refAccountCount.value = accounts.status === 'fulfilled' ? accounts.value.length : 0;
+  analysisRunCount.value = runs.status === 'fulfilled'
+    ? runs.value.filter((r) => r.status === 'success').length
+    : 0;
+  loading.value = false;
 }
 
 onMounted(load);
@@ -262,6 +321,191 @@ onMounted(load);
   color: var(--text);
   font-size: 13px;
   line-height: 1.7;
+}
+
+/* 创作流水线 */
+.ov-flow {
+  padding: 20px 22px;
+  border-color: var(--brand, #2f6fed);
+  background: linear-gradient(180deg, var(--brand-soft, #eef3fe), var(--panel, #fff) 42%);
+}
+
+.ov-flow-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+
+.ov-flow-title {
+  margin: 0 0 6px;
+  font-size: 17px;
+  color: var(--text);
+}
+
+.ov-flow-sub {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.ov-flow-progress {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  min-width: 190px;
+}
+
+.ov-flow-progress-num {
+  font-size: 22px;
+  font-weight: 650;
+  color: var(--brand, #2f6fed);
+  font-variant-numeric: tabular-nums;
+}
+
+.ov-flow-progress-track {
+  width: 100%;
+  height: 7px;
+  border-radius: 99px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.ov-flow-progress-fill {
+  height: 100%;
+  border-radius: 99px;
+  background: var(--brand, #2f6fed);
+  transition: width 0.35s ease;
+}
+
+.ov-flow-progress-label {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.ov-flow-steps {
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+  flex-wrap: wrap;
+}
+
+.ov-flow-step {
+  position: relative;
+  flex: 1 1 210px;
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel, #fff);
+  text-decoration: none;
+  color: var(--text);
+  transition: border-color 0.15s ease, transform 0.15s ease;
+}
+
+.ov-flow-step:hover {
+  border-color: var(--brand);
+  transform: translateY(-2px);
+}
+
+.ov-flow-step.current {
+  border-color: var(--brand, #2f6fed);
+  box-shadow: inset 0 0 0 1px var(--brand, #2f6fed);
+}
+
+.ov-flow-step.done {
+  border-color: #3aa981;
+}
+
+.ov-flow-step-no {
+  flex: 0 0 26px;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--panel-soft);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.ov-flow-step.current .ov-flow-step-no {
+  background: var(--brand, #2f6fed);
+  color: #fff;
+}
+
+.ov-flow-step.done .ov-flow-step-no {
+  background: #3aa981;
+  color: #fff;
+}
+
+.ov-flow-step-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+
+.ov-flow-step-body b {
+  font-size: 13px;
+}
+
+.ov-flow-step-body small {
+  font-size: 11px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.ov-flow-step-body em {
+  font-style: normal;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.ov-flow-step-body em.has-data {
+  color: #2f8f6b;
+}
+
+.ov-flow-step-cta {
+  position: absolute;
+  right: 12px;
+  bottom: 10px;
+  font-size: 11px;
+  color: var(--brand, #2f6fed);
+}
+
+.ov-flow-arrow {
+  flex: 0 0 18px;
+  display: grid;
+  place-items: center;
+  font-size: 20px;
+  color: var(--muted);
+}
+
+.ov-flow-foot {
+  margin: 14px 0 0;
+  font-size: 11px;
+  color: var(--muted);
+  line-height: 1.7;
+}
+
+.ov-flow-foot a {
+  color: var(--brand, #2f6fed);
+}
+
+@media (max-width: 980px) {
+  .ov-flow-arrow {
+    display: none;
+  }
 }
 
 .ov-kpis {

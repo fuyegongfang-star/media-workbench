@@ -198,7 +198,19 @@ name,platform,homepageUrl
           <span class="hint">任务 {{ activeRun.id.slice(0, 8) }} · 共 {{ activeRun.analyses?.length ?? 0 }} 条结果</span>
           <button class="btn ghost sm" @click="activeRun = null">关闭</button>
         </div>
-        <pre v-for="a in activeRun.analyses" :key="a.id" class="code">{{ pretty(a.structured) }}</pre>
+        <div v-for="a in activeRun.analyses" :key="a.id" class="analysis-block">
+          <div class="row" style="justify-content: space-between">
+            <span class="hint mono">拆解结果 {{ a.id.slice(0, 8) }} · {{ a.kind }}</span>
+            <button class="btn sm" :disabled="generatingFrom === a.id" @click="genTopicsFrom(a)">
+              {{ generatingFrom === a.id ? '提交中…' : '据此生成选题 →' }}
+            </button>
+          </div>
+          <pre class="code">{{ pretty(a.structured) }}</pre>
+        </div>
+        <p v-if="topicGenMsg" class="message ok">
+          {{ topicGenMsg }}
+          <router-link to="/content?tab=topics">去内容项目查看选题 →</router-link>
+        </p>
       </div>
     </section>
 
@@ -302,6 +314,7 @@ import {
   commitMaterialImport,
   decomposeMaterial,
   listAnalysisRuns,
+  generateTopics,
   summarizeAccount,
   listAccountRuns,
   listStrategies,
@@ -314,6 +327,7 @@ import {
   type MaterialImportFormat,
   type MaterialImportPreviewResult,
   type AnalysisRunItem,
+  type AnalysisItem,
   type StrategyItem,
 } from '../api/http';
 
@@ -561,6 +575,23 @@ const runs = ref<AnalysisRunItem[]>([]);
 const runsLoading = ref(false);
 const runsError = ref('');
 const activeRun = ref<AnalysisRunItem | null>(null);
+const generatingFrom = ref('');
+const topicGenMsg = ref('');
+
+/** 从一条拆解结果直接生成选题：后端支持 analysisId 注入，无需手抄 ID。 */
+async function genTopicsFrom(a: AnalysisItem) {
+  generatingFrom.value = a.id;
+  topicGenMsg.value = '';
+  try {
+    const r = await generateTopics({ analysisId: a.id, count: 5 });
+    topicGenMsg.value = `已提交选题生成任务 ${r.taskId.slice(0, 8)}，可在「内容项目 → 选题管理」查看产出。`;
+    flash('已提交选题生成任务');
+  } catch (e) {
+    flash((e as Error).message, 'err');
+  } finally {
+    generatingFrom.value = '';
+  }
+}
 
 async function doDecompose() {
   if (!decompId.value.trim()) {
@@ -963,6 +994,18 @@ select.input {
   margin-top: 14px;
   border-top: 1px dashed var(--border, #2a2c3a);
   padding-top: 12px;
+}
+.analysis-block {
+  margin: 12px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border, #2a2c3a);
+  border-radius: 8px;
+  background: rgba(127, 127, 127, 0.05);
+}
+.analysis-block .code {
+  margin: 8px 0 0;
+  max-height: 260px;
+  overflow: auto;
 }
 .message {
   font-size: 13px;
