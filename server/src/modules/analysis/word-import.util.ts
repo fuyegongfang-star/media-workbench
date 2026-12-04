@@ -23,6 +23,8 @@ const LEGACY_DOC_HINT = '旧版 .doc 是二进制格式，暂不支持；请用 
 export interface WordRow {
   title: string;
   body: string;
+  /** 原始文件名（去扩展名），供清洗阶段识别发文账号与发文时间。 */
+  sourceName?: string;
 }
 
 export interface WordParseResult {
@@ -115,7 +117,7 @@ function parseOneDocx(doc: DocxFile): WordRow {
   }
   title = title.trim().slice(0, 80);
   if (!title && !body) throw new Error('Word 文档里没有可提取的文字（可能只有图片）');
-  return { title: title || fileName || '未命名素材', body: body || title };
+  return { title: title || fileName || '未命名素材', body: body || title, sourceName: fileName };
 }
 
 /** 读取 ZIP 中指定条目：走中央目录拿准确尺寸，兼容 data descriptor 与 deflate/store。 */

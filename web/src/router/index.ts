@@ -102,7 +102,9 @@ const routes: RouteRecordRaw[] = [
       // 草稿箱：复用内容项目视图，强制落在「草稿箱 / 内容项目」页签，一步直达最近编辑的草稿
       { path: 'drafts', name: 'drafts', component: () => import('../views/ContentView.vue') },
       { path: 'content-projects/:id', name: 'content-project', component: () => import('../views/ContentProjectView.vue') },
-      { path: 'analysis', name: 'analysis', component: () => import('../views/AnalysisView.vue') },
+      { path: 'analysis', name: 'analysis', component: () => import('../views/InsightView.vue') },
+      // 旧版多步手动流程：数据保留、入口只从新页底部的「历史与高级」折叠区进入
+      { path: 'analysis/legacy', name: 'analysis-legacy', component: () => import('../views/AnalysisView.vue') },
       { path: 'launch', name: 'launch', component: () => import('../views/LaunchView.vue') },
       { path: 'calendar', name: 'calendar', component: () => import('../views/CalendarView.vue') },
       { path: 'library', name: 'library', component: () => import('../views/LibraryView.vue') },

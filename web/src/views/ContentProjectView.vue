@@ -549,6 +549,42 @@
             </div>
           </details>
         </section>
+
+        <!-- 对标归档资产：从「对标分析」一键归档来的画像 / 标题公式 / 反推提示词，选择即生效 -->
+        <section class="card ins-assets">
+          <h3 class="sub-title" style="margin: 0 0 6px">对标归档资产</h3>
+          <p class="hint">
+            这里选中的账号画像、标题公式、反推提示词会<strong>直接用于本次 AI 生成初稿</strong>；
+            改动下拉即自动保存，无需再点提交。设为默认后，新建内容项目会自动带上。
+          </p>
+          <p v-if="insightMsg" class="message" :class="{ err: insightMsgType === 'err' }">{{ insightMsg }}</p>
+          <div v-for="cfg in assetFields" :key="cfg.kind" class="ins-asset-row">
+            <label class="ins-asset-k">{{ cfg.label }}</label>
+            <select
+              v-model="assetSelection[cfg.kind]"
+              class="ins-asset-select"
+              :disabled="insightBusy"
+              @change="saveInsightAssets"
+            >
+              <option value="">不调用</option>
+              <option v-for="a in assetsByKind(cfg.kind)" :key="a.id" :value="a.id">
+                {{ a.title }}{{ a.isDefault ? '（默认）' : '' }}
+              </option>
+            </select>
+            <button
+              v-if="assetSelection[cfg.kind]"
+              class="btn small ghost"
+              type="button"
+              :disabled="insightBusy"
+              @click="setAssetDefault(cfg.kind)"
+            >设为默认</button>
+            <p v-if="assetPreview(cfg.kind)" class="ins-asset-preview">{{ assetPreview(cfg.kind) }}</p>
+          </div>
+          <p v-if="!hasAnyAsset" class="hint ins-empty">
+            还没有归档资产。先去 <router-link to="/analysis">对标分析</router-link> 导入文章、一键分析并「确认归档」。
+          </p>
+          <router-link to="/analysis" class="btn small ghost">去对标分析</router-link>
+        </section>
       </aside>
     </div>
   </div>
@@ -616,6 +652,11 @@ import {
   analyzeIncrement,
   saveIncrementSelection,
   type IncrementState,
+  getAppliedInsightAssets,
+  applyInsightAssets,
+  listInsightAssets,
+  setDefaultInsightAsset,
+  type InsightAssetItem,
 } from '../api/http';
 
 const route = useRoute();
@@ -698,6 +739,88 @@ function pollBgTask(
       /* 单次轮询失败不中断，下一轮重试 */
     }
   }, 2000);
+}
+
+// ============ 对标归档资产（写作台直接调用）============
+const assetFields = [
+  { kind: 'account_profile', label: '账号画像' },
+  { kind: 'title_formula', label: '标题公式' },
+  { kind: 'reverse_prompt', label: '反推生文提示词' },
+] as const;
+const insightAssets = ref<InsightAssetItem[]>([]);
+const assetSelection = ref<Record<string, string>>({
+  account_profile: '', title_formula: '', reverse_prompt: '',
+});
+const insightBusy = ref(false);
+const insightMsg = ref('');
+const insightMsgType = ref<'ok' | 'err' | ''>('');
+const hasAnyAsset = computed(() => insightAssets.value.length > 0);
+
+function assetsByKind(kind: string): InsightAssetItem[] {
+  return insightAssets.value.filter((a) => a.kind === kind);
+}
+function assetPreview(kind: string): string {
+  const a = insightAssets.value.find((x) => x.id === assetSelection.value[kind]);
+  return a?.preview ? a.preview.slice(0, 160) : '';
+}
+async function loadInsightAssets() {
+  try {
+    insightAssets.value = await listInsightAssets();
+  } catch {
+    insightAssets.value = [];
+  }
+  try {
+    const applied = await getAppliedInsightAssets(projectId);
+    assetSelection.value = {
+      account_profile: applied.accountProfileId ?? '',
+      title_formula: applied.titleFormulaId ?? '',
+      reverse_prompt: applied.reversePromptId ?? '',
+    };
+  } catch {
+    /* 项目尚未应用过归档资产，保留空选择即可 */
+  }
+}
+/** 下拉一改就保存到项目快照：AI 生成初稿时由后端读取并覆盖提示词。 */
+async function saveInsightAssets() {
+  insightBusy.value = true;
+  insightMsg.value = '';
+  insightMsgType.value = '';
+  try {
+    const s = assetSelection.value;
+    const r = await applyInsightAssets({
+      projectId,
+      ...(s.account_profile ? { accountProfileId: s.account_profile } : {}),
+      ...(s.title_formula ? { titleFormulaId: s.title_formula } : {}),
+      ...(s.reverse_prompt ? { reversePromptId: s.reverse_prompt } : {}),
+    });
+    const names = Object.values(r.applied).filter(Boolean) as string[];
+    insightMsg.value = names.length
+      ? `已生效：AI 生成初稿将调用 ${names.join('、')}`
+      : '已清空调用，AI 生成将回到默认提示词模板。';
+    insightMsgType.value = 'ok';
+  } catch (e) {
+    insightMsg.value = `保存失败：${(e as Error).message}`;
+    insightMsgType.value = 'err';
+  } finally {
+    insightBusy.value = false;
+  }
+}
+async function setAssetDefault(kind: string) {
+  const id = assetSelection.value[kind];
+  if (!id) return;
+  insightBusy.value = true;
+  insightMsg.value = '';
+  try {
+    await setDefaultInsightAsset(id, ctx.value?.account?.id || undefined);
+    insightAssets.value = await listInsightAssets();
+    insightMsg.value = '已设为该账号默认，之后新建内容项目会自动带上这一项。';
+    insightMsgType.value = 'ok';
+  } catch (e) {
+    insightMsg.value = `设置默认失败：${(e as Error).message}`;
+    insightMsgType.value = 'err';
+  } finally {
+    insightBusy.value = false;
+  }
 }
 
 // T3.7 朱雀检测 / 第三方润色
@@ -1666,6 +1789,7 @@ onMounted(() => {
   void loadAll();
   void loadAiEnv();
   void loadIncrement();
+  void loadInsightAssets();
 });
 onUnmounted(() => {
   stopGenPoll();
@@ -3123,4 +3247,23 @@ details[open] > .fold-summary {
   padding: 10px; border-radius: 8px; background: var(--bg-soft, #f7f8fa);
 }
 .inc-empty { margin-top: 12px; }
+
+/* 对标归档资产下拉 */
+.ins-assets { margin-top: 14px; }
+.ins-assets .hint { margin: 0 0 10px; line-height: 1.7; }
+.ins-assets .hint strong { color: var(--text); }
+.ins-asset-row { margin-bottom: 10px; }
+.ins-asset-k { display: block; font-size: 12px; color: var(--muted, #9aa3b2); margin-bottom: 4px; }
+.ins-asset-select {
+  width: 100%; box-sizing: border-box; padding: 7px 9px; border-radius: 6px;
+  border: 1px solid var(--border); background: var(--panel); color: var(--text);
+  font-size: 12px;
+}
+.ins-asset-row .btn { margin-top: 6px; }
+.ins-asset-preview {
+  margin: 6px 0 0; padding: 7px 9px; border-radius: 6px;
+  background: var(--bg-soft, #f7f8fa); color: var(--muted, #9aa3b2);
+  font-size: 11px; line-height: 1.6; white-space: pre-wrap; word-break: break-word;
+}
+.ins-assets .message.err { color: #ff9b9b; }
 </style>

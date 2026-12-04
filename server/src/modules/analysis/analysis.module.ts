@@ -8,6 +8,8 @@ import { ReferenceImportService } from './reference-import.service';
 import { ReferenceImportController } from './reference-import.controller';
 import { MaterialImportService } from './material-import.service';
 import { MaterialImportController } from './material-import.controller';
+import { InsightService } from './insight.service';
+import { InsightController } from './insight.controller';
 
 /**
  * 对标分析模块（Phase 2 起）。
@@ -19,8 +21,14 @@ import { MaterialImportController } from './material-import.controller';
  */
 @Module({
   imports: [AuthModule, TasksModule, GenerationModule],
-  controllers: [AnalysisController, ReferenceImportController, MaterialImportController],
-  providers: [AnalysisService, ReferenceImportService, MaterialImportService],
-  exports: [AnalysisService, ReferenceImportService, MaterialImportService],
+  controllers: [
+    AnalysisController, ReferenceImportController, MaterialImportController, InsightController,
+  ],
+  providers: [
+    AnalysisService, ReferenceImportService, MaterialImportService, InsightService,
+  ],
+  exports: [
+    AnalysisService, ReferenceImportService, MaterialImportService, InsightService,
+  ],
 })
 export class AnalysisModule {}

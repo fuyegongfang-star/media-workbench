@@ -31,6 +31,8 @@ export const SOFT_DELETE_MODELS = new Set<string>([
   'Topic',
   'ContentProject',
   'LaunchPlan',
+  'AnalysisInsight',
+  'AnalysisAsset',
 ]);
 
 const READ_OPERATIONS = new Set<string>([

@@ -37,12 +37,12 @@ const STEP_DEFS = [
   },
   {
     key: 'decompose',
-    title: '拆解赛道',
-    subtitle: 'AI 拆主题 / 钩子 / 结构 / 可延伸选题',
-    to: '/analysis?focus=decompose',
+    title: '一键分析对标',
+    subtitle: '赛道 / 受众 / 标题公式 / 生文提示词一次出结果',
+    to: '/analysis?focus=analyze',
     countKey: 'analysisRuns' as const,
-    countUnit: '次拆解',
-    cta: '去拆解',
+    countUnit: '次分析',
+    cta: '去分析',
   },
   {
     key: 'topic',

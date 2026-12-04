@@ -803,6 +803,8 @@ export interface MaterialImportCandidate {
   author?: string;
   collectedAt?: string;
   licenseNote?: string;
+  publishedBy?: string;
+  publishedAt?: string;
   fingerprint: string;
   status: 'new' | 'duplicate';
   existingId?: string;
@@ -863,6 +865,8 @@ export interface MaterialImportCommitRow {
   author?: string;
   collectedAt?: string;
   licenseNote?: string;
+  publishedBy?: string;
+  publishedAt?: string;
   existingId?: string;
 }
 
@@ -3965,4 +3969,186 @@ export function saveIncrementSelection(
     method: 'PATCH',
     body: JSON.stringify(body),
   });
+}
+
+// ============ 对标一键分析（导入 → 清洗 → 一键分析 → 确认归档 → 写作台调用）============
+
+export interface InsightProfile {
+  niche: string;
+  nicheTags: string[];
+  audience: { who: string; painPoints: string[]; scenarios: string[] };
+  positioning: string;
+  contentPillars: string[];
+  tone: string;
+  structure: string;
+  postingRhythm: string;
+  evidence: string[];
+}
+
+export interface InsightTitleFormula {
+  formula: string;
+  why: string;
+  examples: string[];
+}
+
+export interface InsightReversePrompt {
+  systemRole: string;
+  userTemplate: string;
+  variables: string[];
+  usageTips: string;
+}
+
+export interface CleanedMaterialView {
+  id: string;
+  publishedBy: string | null;
+  publishedAt: string | null;
+  title: string;
+  excerpt: string;
+  bodyLength: number;
+}
+
+export interface InsightResult {
+  insightId: string;
+  status?: string;
+  accountName: string;
+  materialCount: number;
+  engine: 'llm' | 'rules';
+  model: string | null;
+  note: string;
+  profile: InsightProfile;
+  titleFormulas: InsightTitleFormula[];
+  reversePrompt: InsightReversePrompt;
+  materials: CleanedMaterialView[];
+}
+
+export interface InsightRunItem {
+  insightId: string;
+  referenceAccountId: string;
+  sourceAccountName: string;
+  status: string;
+  engine: string;
+  model: string | null;
+  materialCount: number;
+  createdAt: string;
+  archivedAt: string | null;
+}
+
+export interface InsightAssetItem {
+  id: string;
+  kind: 'account_profile' | 'title_formula' | 'reverse_prompt';
+  title: string;
+  preview: string;
+  isDefault: boolean;
+  ownedAccountId: string | null;
+  sourceAccountName: string | null;
+  createdAt: string;
+  content?: unknown;
+}
+
+async function insightFetch<T>(
+  path: string,
+  init: RequestInit = {},
+  timeoutMs = 10000,
+): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(`/${apiPrefix()}/analysis/insight${path}`, {
+      ...init,
+      signal: controller.signal,
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        ...authHeader(),
+        ...(init.headers ?? {}),
+      },
+    });
+    if (res.status === 401) throw new Error('登录状态已失效，请重新登录');
+    if (!res.ok) throw new Error(await readHttpError(res));
+    return (await res.json()) as T;
+  } catch (e) {
+    if ((e as Error).name === 'AbortError') {
+      throw new Error('分析超时：结果仍会保存在服务器上，请在下方「最近分析」里点开查看，或稍后重试');
+    }
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** 一键分析（同步出结果；超时可从「最近分析」找回，不用手动刷新任务）。 */
+export function analyzeInsight(payload: {
+  referenceAccountId: string;
+  ownedAccountId?: string;
+  model?: string;
+}): Promise<InsightResult> {
+  return insightFetch<InsightResult>('/analyze', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  }, 180000);
+}
+
+export function listInsightRuns(referenceAccountId?: string): Promise<InsightRunItem[]> {
+  const q = referenceAccountId ? `?referenceAccountId=${encodeURIComponent(referenceAccountId)}` : '';
+  return insightFetch<InsightRunItem[]>(`/runs${q}`);
+}
+
+export function getInsightRun(id: string): Promise<InsightResult> {
+  return insightFetch<InsightResult>(`/runs/${encodeURIComponent(id)}`);
+}
+
+export function archiveInsight(payload: {
+  insightId: string;
+  ownedAccountId?: string;
+  profile?: boolean;
+  reversePrompt?: boolean;
+  titleFormulaIndexes?: number[];
+}): Promise<{
+  insightId: string;
+  archived: number;
+  assets: { id: string; kind: string; title: string }[];
+}> {
+  return insightFetch('/archive', { method: 'POST', body: JSON.stringify(payload) }, 20000);
+}
+
+export function listInsightAssets(
+  kind?: string,
+  ownedAccountId?: string,
+): Promise<InsightAssetItem[]> {
+  const qs = new URLSearchParams();
+  if (kind) qs.set('kind', kind);
+  if (ownedAccountId) qs.set('ownedAccountId', ownedAccountId);
+  const q = qs.toString();
+  return insightFetch<InsightAssetItem[]>(`/assets${q ? `?${q}` : ''}`);
+}
+
+export function getInsightAsset(id: string): Promise<InsightAssetItem> {
+  return insightFetch<InsightAssetItem>(`/assets/${encodeURIComponent(id)}`);
+}
+
+export function setDefaultInsightAsset(
+  id: string,
+  ownedAccountId?: string,
+): Promise<{ id: string; kind: string; isDefault: boolean }> {
+  return insightFetch(`/assets/${encodeURIComponent(id)}/default`, {
+    method: 'POST',
+    body: JSON.stringify(ownedAccountId ? { ownedAccountId } : {}),
+  });
+}
+
+export function getAppliedInsightAssets(projectId: string): Promise<{
+  accountProfileId: string | null;
+  titleFormulaId: string | null;
+  reversePromptId: string | null;
+}> {
+  return insightFetch(`/apply/${encodeURIComponent(projectId)}`);
+}
+
+export function applyInsightAssets(payload: {
+  projectId: string;
+  accountProfileId?: string;
+  titleFormulaId?: string;
+  reversePromptId?: string;
+}): Promise<{ projectId: string; applied: Record<string, string | null> }> {
+  return insightFetch('/apply', { method: 'POST', body: JSON.stringify(payload) }, 20000);
 }

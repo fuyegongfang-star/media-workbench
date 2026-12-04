@@ -253,6 +253,9 @@ model SourceMaterial {
   sourceUrl           String?          @map("source_url")
   author              String?
   collectedAt         DateTime?        @map("collected_at")
+  // 一键对标：清洗后的四字段之二（发文账号 / 发文时间），识别不到留空，不猜
+  publishedBy         String?          @map("published_by")
+  publishedAt         DateTime?        @map("published_at")
   importedAt          DateTime         @default(now()) @map("imported_at")
   licenseNote         String?          @map("license_note")
   // 深入设计 §2.1：sha256(normalize(title) + '\n' + normalize(body))
@@ -377,6 +380,56 @@ model AccountStrategy {
   @@unique([ownedAccountId, version])
   @@index([ownedAccountId, isDefault])
   @@map("account_strategies")
+}
+
+// ============ 对标一键分析（导入→清洗→一键分析→确认归档→写作台调用）============
+// status / kind 用 String 而非枚举：避免 PostgreSQL 迁移里 ADD VALUE 与同事务使用新值冲突（P3009）。
+model AnalysisInsight {
+  id                  String    @id @default(uuid())
+  referenceAccountId  String    @map("reference_account_id")
+  ownedAccountId      String?   @map("owned_account_id")
+  sourceAccountName   String    @map("source_account_name")
+  status              String    @default("draft") // draft | archived
+  materialCount       Int       @default(0) @map("material_count")
+  model               String?
+  engine              String    @default("llm") // llm | rules（无模型时的确定性兜底）
+  result              Json
+  error               String?   @db.Text
+  createdById         String?   @map("created_by")
+  createdAt           DateTime  @default(now()) @map("created_at")
+  updatedAt           DateTime  @updatedAt @map("updated_at")
+  archivedAt          DateTime? @map("archived_at")
+  deletedAt           DateTime? @map("deleted_at")
+
+  assets AnalysisAsset[]
+
+  @@index([referenceAccountId, status])
+  @@index([createdAt])
+  @@map("analysis_insights")
+}
+
+// 归档资产三类各归各：账号画像 / 爆款标题公式 / 反推生文提示词，写作工作台下拉直接选用
+model AnalysisAsset {
+  id                String    @id @default(uuid())
+  kind              String    // account_profile | title_formula | reverse_prompt
+  title             String
+  content           Json
+  plainText         String?   @db.Text @map("plain_text")
+  insightId         String    @map("insight_id")
+  insight           AnalysisInsight @relation(fields: [insightId], references: [id], onDelete: Cascade)
+  ownedAccountId    String?   @map("owned_account_id")
+  sourceAccountName String?   @map("source_account_name")
+  tags              String[]  @default([])
+  isDefault         Boolean   @default(false) @map("is_default")
+  createdById       String?   @map("created_by")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+  deletedAt         DateTime? @map("deleted_at")
+
+  @@index([kind, isDefault])
+  @@index([ownedAccountId, kind])
+  @@index([insightId])
+  @@map("analysis_assets")
 }
 
 // ============ 提示词与生成 ============

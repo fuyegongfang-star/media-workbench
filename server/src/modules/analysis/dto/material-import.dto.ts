@@ -46,6 +46,16 @@ export class MaterialImportRowDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(200)
+  publishedBy?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(50)
+  publishedAt?: string;
+
+  @IsOptional()
+  @IsString()
   @MaxLength(500)
   licenseNote?: string;
 

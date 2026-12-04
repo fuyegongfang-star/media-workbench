@@ -100,7 +100,7 @@
       </table>
       <div v-else-if="!error" class="empty-cta">
         <p class="empty">还没有素材，或当前筛选没有命中。</p>
-        <p class="hint">先把对标账号的文章导进来，才能做拆解、生成选题。导入支持粘贴文本，也可以选 / 拖入 CSV、JSON、Markdown、Excel、Word(.docx，可多选) 文件。</p>
+        <p class="hint">这里是导入后的素材归档。要导入新文章或一键分析整个对标账号，请去「对标分析」：支持粘贴文本，也可选 / 拖入 CSV、JSON、Markdown、TXT、Excel、Word(.docx，可多选) 文件，导入时自动清洗出发文账号、发文时间、标题、正文四个字段。</p>
         <div class="empty-cta-actions">
           <router-link class="btn primary" to="/analysis">去导入对标文章 →</router-link>
           <button class="btn ghost" type="button" @click="load(1)">重新查询</button>

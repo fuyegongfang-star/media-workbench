@@ -184,6 +184,31 @@ export class ContentProjectService {
       analysisSummary,
     });
 
+    // 归档资产「设为账号默认」：新建项目时自动带入，写作台无需每次重选。
+    const defaultAssets = await this.prisma.client.analysisAsset.findMany({
+      where: { ownedAccountId: target.ownedAccountId!, isDefault: true, deletedAt: null },
+      take: 6,
+    });
+    const pickAsset = (kind: string) => defaultAssets.find((a) => a.kind === kind);
+    const contextObj = {
+      ...(context as unknown as Record<string, unknown>),
+      ...(defaultAssets.length
+        ? {
+            insightAssets: {
+              accountProfileId: pickAsset('account_profile')?.id ?? null,
+              titleFormulaId: pickAsset('title_formula')?.id ?? null,
+              reversePromptId: pickAsset('reverse_prompt')?.id ?? null,
+              accountProfile: pickAsset('account_profile')?.content ?? null,
+              titleFormula: pickAsset('title_formula')?.content ?? null,
+              reversePrompt: pickAsset('reverse_prompt')?.content ?? null,
+              ownedAccountId: target.ownedAccountId,
+              appliedAt: new Date().toISOString(),
+              source: 'account_default',
+            },
+          }
+        : {}),
+    };
+
     const project = await this.prisma.client.contentProject.create({
       data: {
         platform: resolvedPlatform,
@@ -193,7 +218,7 @@ export class ContentProjectService {
         strategyVersionId: target.strategyVersionId,
         contentType: 'article',
         status: 'PENDING_CREATION',
-        contextSnapshot: context as Prisma.InputJsonValue,
+        contextSnapshot: contextObj as Prisma.InputJsonValue,
         promptTemplateVersionId: pt?.id ?? null,
         createdById: userId ?? null,
       },

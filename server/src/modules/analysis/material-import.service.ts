@@ -48,6 +48,7 @@ export class MaterialImportService {
     const { rows, skipped } = await parseMaterials(raw, format);
     const existingByFp = new Map<string, string>();
     let dbChecked = false;
+    let accountName = '';
     if (referenceAccountId) {
       try {
         const existing = await this.prisma.client.sourceMaterial.findMany({
@@ -55,12 +56,21 @@ export class MaterialImportService {
           select: { id: true, fingerprint: true },
         });
         for (const e of existing) if (e.fingerprint) existingByFp.set(e.fingerprint, e.id);
+        const acc = await this.prisma.client.referenceAccount.findFirst({
+          where: { id: referenceAccountId },
+          select: { name: true },
+        });
+        accountName = acc?.name ?? '';
         dbChecked = true;
       } catch (e) {
         // 无 PG 环境：降级为"全部新增"预览，提交时如实失败（不伪造通过）
         this.logger.warn(`素材导入预览读取库内素材失败，按全部新增预览：${(e as Error).message}`);
         dbChecked = false;
       }
+    }
+    // 正文未标注发文账号时，用对标账号名兜底（不臆造陌生账号名）
+    if (accountName) {
+      for (const r of rows) if (!r.publishedBy) r.publishedBy = accountName;
     }
     const candidates = classifyMaterialCandidates(rows, existingByFp);
     return { dbChecked, parsed: rows.length, skipped, candidates };
@@ -99,6 +109,8 @@ export class MaterialImportService {
         sourceUrl: row.sourceUrl?.trim() || null,
         author: row.author?.trim() || null,
         collectedAt: parseDate(row.collectedAt),
+        publishedBy: row.publishedBy?.trim() || null,
+        publishedAt: parseDate(row.publishedAt),
         licenseNote: row.licenseNote?.trim() || null,
         duplicateOf: duplicateOfId ? { connect: { id: duplicateOfId } } : undefined,
       };

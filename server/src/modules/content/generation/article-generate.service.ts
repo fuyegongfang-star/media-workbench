@@ -72,10 +72,21 @@ export class ArticleGenerateService implements OnModuleInit {
     const pt = await resolvePromptTemplate(this.prisma, tplTaskType, project.platform, project.ownedAccountId);
 
     const resolved = await this.llm.resolve(payload?.model ?? undefined);
+    // 对标归档资产：写作工作台选中的「反推生文提示词」直接覆盖创作模板与 system 角色，
+    // 账号画像 / 标题公式由 buildContext 注入上下文。选了就真的生效，不是只存快照。
+    const snap = (project.contextSnapshot ?? {}) as Record<string, unknown>;
+    const insight = snap['insightAssets'] as Record<string, unknown> | null | undefined;
+    const reverse = insight?.['reversePrompt'] as
+      | { userTemplate?: string; systemRole?: string }
+      | undefined;
+    const draftTemplate = reverse?.userTemplate?.trim() ? reverse.userTemplate : pt?.content;
     const messages =
       stage === 'draft'
-        ? renderArticleDraftMessages(ctx, pt?.content)
+        ? renderArticleDraftMessages(ctx, draftTemplate)
         : renderArticleEditMessages(ctx, pt?.content);
+    if (stage === 'draft' && reverse?.systemRole?.trim()) {
+      messages[0] = { ...messages[0], content: reverse.systemRole };
+    }
 
     const startedAt = Date.now();
     // 先落一条 running 的 GenerationRun（深入设计 §3.3：promptSnapshot 存完整渲染文本 + 状态机）
@@ -144,8 +155,27 @@ export class ArticleGenerateService implements OnModuleInit {
     const titleBasis = typeof snap['titleBasis'] === 'string' ? (snap['titleBasis'] as string) : null;
     const strategySummary =
       typeof snap['strategySummary'] === 'string' ? (snap['strategySummary'] as string) : '';
-    const analysisSummary =
+    let analysisSummary =
       typeof snap['analysisSummary'] === 'string' ? (snap['analysisSummary'] as string) : '';
+    // 归档资产（账号画像 / 标题公式）作为本次创作的显式依据注入，明确禁止照搬
+    const insight = snap['insightAssets'] as Record<string, unknown> | null | undefined;
+    if (insight) {
+      const p = insight['accountProfile'] as Record<string, any> | undefined;
+      const f = insight['titleFormula'] as Record<string, any> | undefined;
+      const lines: string[] = [];
+      if (p?.niche) {
+        lines.push(`赛道：${p.niche}；受众：${p?.audience?.who ?? '未标注'}；调性：${p?.tone ?? '未标注'}`);
+        if (Array.isArray(p?.contentPillars) && p.contentPillars.length) {
+          lines.push(`常写栏目：${p.contentPillars.join('、')}`);
+        }
+      }
+      if (f?.formula) lines.push(`可借用的标题句式（只参考句式，不要照抄）：${f.formula}；依据：${f?.why ?? ''}`);
+      if (lines.length) {
+        analysisSummary =
+          `${analysisSummary ? `${analysisSummary}\n\n` : ''}# 本次调用的归档对标资产\n${lines.join('\n')}\n` +
+          '注意：以上只用于对齐赛道与句式偏好，严禁照搬对标文章的钩子、论点与结构。';
+      }
+    }
     const topicTitle = typeof topic['title'] === 'string' ? (topic['title'] as string) : '';
     const topicAudience = typeof topic['audience'] === 'string' ? (topic['audience'] as string) : null;
     const topicAngle = typeof topic['angle'] === 'string' ? (topic['angle'] as string) : null;

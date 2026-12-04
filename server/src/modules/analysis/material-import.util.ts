@@ -3,6 +3,7 @@
 // 去重指纹（深入设计 §2.1）：normalize(text)=小写 + 去除全部空白与标点；
 //   fingerprint = sha256(normalize(title) + '\n' + normalize(body))。
 import { createHash } from 'node:crypto';
+import { cleanMaterialRow } from './insight-clean.util';
 import { parseWordRaw } from './word-import.util';
 
 export type MaterialFormat = 'csv' | 'json' | 'markdown' | 'lines' | 'form' | 'excel' | 'word';
@@ -14,6 +15,9 @@ export interface MaterialRow {
   author?: string;
   collectedAt?: string; // ISO 日期字符串
   licenseNote?: string;
+  /** 清洗后的四字段：发文账号 / 发文时间（ISO，识别不到为空）。 */
+  publishedBy?: string;
+  publishedAt?: string;
 }
 
 export type MaterialAction = 'create' | 'skip' | 'merge' | 'copy';
@@ -72,6 +76,10 @@ function canonicalMaterialKey(h: string): keyof MaterialRow | null {
   if (k === 'sourceurl' || k === 'url' || k === '链接' || k === '来源' || k === '来源链接')
     return 'sourceUrl';
   if (k === 'author' || k === '作者') return 'author';
+  if (k === 'publishedby' || k === '发文账号' || k === '账号' || k === '公众号' || k === '发布账号')
+    return 'publishedBy';
+  if (k === 'publishedat' || k === '发文时间' || k === '发布时间' || k === '发表日期')
+    return 'publishedAt';
   if (k === 'collectedat' || k === '采集时间' || k === '日期') return 'collectedAt';
   if (k === 'licensenote' || k === '授权' || k === '授权说明') return 'licenseNote';
   return null;
@@ -89,6 +97,8 @@ function coerceMaterialRow(o: Record<string, unknown>): MaterialRow {
     author: clean(o.author) || undefined,
     collectedAt: clean(o.collectedAt) || undefined,
     licenseNote: clean(o.licenseNote) || undefined,
+    publishedBy: clean(o.publishedBy) || undefined,
+    publishedAt: clean(o.publishedAt) || undefined,
   };
 }
 
@@ -269,6 +279,7 @@ export async function parseMaterials(raw: string, format: MaterialFormat): Promi
   const text = (raw ?? '').replace(/\r\n/g, '\n');
   const skipped: string[] = [];
   let rows: MaterialRow[];
+  let sourceNames: (string | undefined)[] = [];
   switch (format) {
     case 'json':
     case 'form':
@@ -289,14 +300,33 @@ export async function parseMaterials(raw: string, format: MaterialFormat): Promi
     case 'word': {
       // Word 走二进制 base64（单个或多个 .docx 的批量 JSON），解析失败直接抛清晰错误
       const result = parseWordRaw(text);
-      rows = result.rows;
+      rows = result.rows.map((r) => ({ title: r.title, body: r.body }));
+      sourceNames = result.rows.map((r) => r.sourceName);
       skipped.push(...result.skipped);
       break;
     }
     default:
       throw new Error(`不支持的导入格式：${format}`);
   }
-  return { rows, skipped };
+  // 统一清洗：去页眉页脚/推广噪声、收敛四字段（发文账号/发文时间/标题/正文）。
+  // 识别不到发文时间一律留空，不猜；显式导入列优先。
+  const cleaned = rows.map((row, i) => {
+    const c = cleanMaterialRow({
+      title: row.title,
+      body: row.body,
+      sourceName: sourceNames[i],
+      publishedBy: row.publishedBy,
+      publishedAt: row.publishedAt,
+    });
+    return {
+      ...row,
+      title: c.title,
+      body: c.body,
+      publishedBy: c.publishedBy ?? undefined,
+      publishedAt: c.publishedAt ?? undefined,
+    };
+  });
+  return { rows: cleaned, skipped };
 }
 
 /**
