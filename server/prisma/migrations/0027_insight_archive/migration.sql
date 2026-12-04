@@ -40,7 +40,8 @@ CREATE TABLE IF NOT EXISTS "analysis_assets" (
   "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "updated_at" TIMESTAMP(3) NOT NULL,
   "deleted_at" TIMESTAMP(3),
-  CONSTRAINT "analysis_assets_pkey" PRIMARY KEY ("id")
+  CONSTRAINT "analysis_assets_pkey" PRIMARY KEY ("id"),
+  CONSTRAINT "analysis_assets_insight_id_fkey" FOREIGN KEY ("insight_id") REFERENCES "analysis_insights"("id") ON DELETE CASCADE ON UPDATE CASCADE
 );
 
 CREATE INDEX IF NOT EXISTS "analysis_insights_reference_account_id_status_idx" ON "analysis_insights"("reference_account_id", "status");
@@ -49,11 +50,5 @@ CREATE INDEX IF NOT EXISTS "analysis_assets_kind_is_default_idx" ON "analysis_as
 CREATE INDEX IF NOT EXISTS "analysis_assets_owned_account_id_kind_idx" ON "analysis_assets"("owned_account_id", "kind");
 CREATE INDEX IF NOT EXISTS "analysis_assets_insight_id_idx" ON "analysis_assets"("insight_id");
 
-DO $$
-BEGIN
-  ALTER TABLE "analysis_assets"
-    ADD CONSTRAINT "analysis_assets_insight_id_fkey"
-    FOREIGN KEY ("insight_id") REFERENCES "analysis_insights"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-EXCEPTION
-  WHEN duplicate_object THEN NULL;
-END $$;
+-- 外键已在上面建表语句内联声明。
+-- 不用 DO $$ ... $$ 块：Prisma migrate 按分号切分 SQL，块内分号会被拆成多条非法语句。
