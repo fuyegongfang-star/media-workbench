@@ -508,8 +508,24 @@ async function collect() {
   collecting.value = true;
   try {
     const r = await triggerRadarCollect();
-    notify(r.dispatched ? `采集任务已提交（${r.taskId}），稍后刷新查看简报` : '任务已创建，但队列未就绪未入队；请稍后重试', !r.dispatched);
-    setTimeout(() => { void loadBriefs(); }, 8000);
+    if (!r.dispatched) {
+      notify('采集任务已创建，但任务队列未就绪，暂时不会执行；请稍后重试。', true);
+      return;
+    }
+    // 外部数据源耗时不确定：不甩任务 ID 给用户，轮询到新简报出现后自动展示。
+    notify('正在采集各数据源，完成后页面会自动显示今日简报（通常 10–60 秒），不用手动刷新。');
+    const before = new Set(briefs.value.map((b) => b.id));
+    for (let i = 0; i < 12; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 5000));
+      await loadBriefs();
+      const fresh = briefs.value.find((b) => !before.has(b.id));
+      if (fresh) {
+        await openBrief(fresh.id);
+        notify('✓ 采集完成，今日简报已自动显示。');
+        return;
+      }
+    }
+    notify('采集仍在进行中，页面已刷新；稍后可点「刷新简报」查看最新结果。');
   } catch (e) { notify(`采集触发失败：${(e as Error).message}`, true); }
   finally { collecting.value = false; }
 }
