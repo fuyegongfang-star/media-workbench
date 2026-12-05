@@ -105,22 +105,23 @@ async function load(files: File[]) {
 </script>
 
 <style scoped>
+/* 与 web/src/styles.css 的浅色设计系统保持一致；不再用深色主题亮蓝字。 */
 .ifp {
   margin-top: 10px;
-  border: 1px dashed var(--border, #2a2c3a);
-  border-radius: 8px;
-  padding: 10px 12px;
-  background: rgba(79, 140, 255, 0.04);
+  border: 1px dashed var(--border-strong);
+  border-radius: 10px;
+  padding: 14px 16px;
+  background: var(--bg-soft);
   transition: border-color 0.15s, background 0.15s;
 }
 .ifp.is-drag {
-  border-color: var(--brand, #4f8cff);
-  background: rgba(79, 140, 255, 0.12);
+  border-color: var(--brand);
+  background: var(--brand-soft);
 }
 .ifp-row {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 14px;
   flex-wrap: wrap;
 }
 .ifp-pick {
@@ -135,21 +136,23 @@ async function load(files: File[]) {
 }
 .ifp-btn {
   display: inline-block;
-  padding: 6px 12px;
-  border: 1px solid var(--brand, #4f8cff);
-  border-radius: 6px;
-  color: #9fc1ff;
-  font-size: 12px;
+  padding: 8px 14px;
+  border: 1px solid var(--brand);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  color: var(--brand);
+  font-size: 13px;
+  font-weight: 500;
 }
 .ifp-pick:hover .ifp-btn {
-  background: rgba(79, 140, 255, 0.16);
+  background: var(--brand-soft);
 }
 .ifp-file {
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  gap: 10px;
   font-size: 13px;
-  color: var(--text, #e6e8ef);
+  color: var(--text);
   min-width: 0;
 }
 .ifp-file strong {
@@ -160,26 +163,35 @@ async function load(files: File[]) {
 }
 .ifp-meta {
   font-size: 12px;
-  color: #7fb0ff;
+  color: var(--muted);
   white-space: nowrap;
 }
 .ifp-hint {
-  font-size: 12px;
-  color: var(--side-text, #9aa3b2);
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--muted);
 }
 .ifp-clear {
   margin-left: auto;
-  background: transparent;
-  border: 1px solid var(--border, #2a2c3a);
-  color: var(--side-text, #9aa3b2);
-  border-radius: 6px;
-  padding: 4px 10px;
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  color: var(--muted);
+  border-radius: var(--radius-sm);
+  padding: 5px 12px;
   font-size: 12px;
   cursor: pointer;
 }
+.ifp-clear:hover {
+  border-color: var(--brand);
+  color: var(--brand);
+}
 .ifp-err {
-  margin: 8px 0 0;
-  font-size: 12px;
-  color: #ff9b9b;
+  margin: 10px 0 0;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  color: var(--danger);
+  background: var(--danger-soft);
+  border: 1px solid #eec4bf;
 }
 </style>
