@@ -45,7 +45,7 @@ export class TitleCandidateController {
     return this.svc.create(topicId, dto);
   }
 
-  /** 触发标题生成（TITLE_GEN，异步任务，返回 taskId；需令牌）。 */
+  /** 触发标题生成（TITLE_GEN，异步任务，返回 taskId；旧链路保留，需令牌）。 */
   @Post(':topicId/titles/generate')
   generate(
     @Param('topicId') topicId: string,
@@ -53,6 +53,12 @@ export class TitleCandidateController {
     @CurrentUser() user: AuthTokenPayload,
   ) {
     return this.gen.generateTitles({ topicId, count: dto.count }, user?.sub);
+  }
+
+  /** 同步生成标题：直接写库并返回本次候选，前端点了就显示结果。 */
+  @Post(':topicId/titles/generate/sync')
+  generateSync(@Param('topicId') topicId: string, @Body() dto: GenerateTitlesDto) {
+    return this.gen.generateTitlesSync(topicId, dto.count);
   }
 
   /** 标题候选明细（需令牌）。 */

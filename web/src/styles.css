@@ -1337,3 +1337,42 @@ textarea.input {
     align-items: flex-start;
   }
 }
+
+/* AI 生成结果直出：生成完立刻列出来，不再只给一个任务 ID 让用户自己找 */
+.gen-results {
+  margin-top: 20px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel-soft);
+  padding: 16px 18px;
+}
+.gen-results-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+  color: var(--text);
+}
+.gen-results-head .hint {
+  margin: 0;
+}
+.gen-item {
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+}
+.gen-item-title {
+  font-weight: 600;
+  color: var(--text);
+  line-height: 1.6;
+}
+.gen-item .hint {
+  margin: 4px 0 0;
+  line-height: 1.7;
+}
+.gen-item-actions {
+  margin-top: 8px;
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}

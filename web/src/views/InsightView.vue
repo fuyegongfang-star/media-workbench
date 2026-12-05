@@ -58,7 +58,7 @@
       <div class="ins-row ins-block">
         <label class="ins-field">
           <span>导入格式</span>
-          <select v-model="matFormat">
+          <select v-model="matFormat" @change="onFormatChange">
             <option v-for="f in formatOptions" :key="f.value" :value="f.value">{{ f.label }}</option>
           </select>
         </label>
@@ -68,14 +68,41 @@
       </div>
       <p class="ins-format-hint">{{ formatHint }}</p>
 
-      <label class="ins-block-label" for="ins-raw">或直接粘贴文章内容</label>
-      <textarea
-        id="ins-raw"
-        v-model="matRaw"
-        class="ins-textarea"
-        rows="5"
-        placeholder="把文章标题和正文粘贴到这里；选了文件后这里会自动填入，请勿手动改动 Word / Excel 的编码内容。"
-      />
+      <!-- Word / Excel 是二进制：绝不把 base64 / 批量协议摊给用户看，只显示人话摘要 -->
+      <template v-if="binaryFormat">
+        <label class="ins-block-label">已选择的文件</label>
+        <div v-if="matSource === 'file' && matRaw" class="ins-file-summary">
+          <div class="ins-file-summary-head">
+            <strong>✓ 已载入 {{ loadedFileNames.length }} 个{{ matFormat === 'word' ? ' Word 文档' : ' Excel 文件' }}</strong>
+            <button class="ins-btn" type="button" @click="clearMaterialFile">清除文件</button>
+          </div>
+          <ul class="ins-file-list">
+            <li v-for="(n, i) in loadedFileNames" :key="i">{{ n }}</li>
+          </ul>
+          <p class="ins-inline">文件内容已读入，直接点上方的「解析并预览」即可，<strong>不需要手动编辑</strong>。</p>
+        </div>
+        <div v-else class="ins-file-empty">
+          <p>{{ matFormat === 'word' ? 'Word（.docx）' : 'Excel（.xlsx）' }} 是文件格式的，请点上方的「选择文件」或把文件拖进虚线框（Word 可一次选多篇）。</p>
+          <p>如果你是想把文章文字直接粘贴进来，请改用下面这些文本格式：</p>
+          <div class="ins-row">
+            <button class="ins-btn" type="button" @click="switchToTextFormat('csv')">切到 CSV</button>
+            <button class="ins-btn" type="button" @click="switchToTextFormat('json')">切到 JSON</button>
+            <button class="ins-btn" type="button" @click="switchToTextFormat('markdown')">切到 Markdown</button>
+            <button class="ins-btn" type="button" @click="switchToTextFormat('lines')">切到每行文本</button>
+          </div>
+        </div>
+      </template>
+      <template v-else>
+        <label class="ins-block-label" for="ins-raw">或直接粘贴文章内容</label>
+        <textarea
+          id="ins-raw"
+          v-model="matRaw"
+          class="ins-textarea"
+          rows="5"
+          placeholder="把文章标题和正文粘贴到这里；选了文本文件后也会自动填入。"
+          @input="matSource = 'text'"
+        />
+      </template>
       <p v-if="matPreviewError" class="ins-err">{{ matPreviewError }}</p>
 
       <div v-if="matPreview" class="ins-preview">
@@ -253,9 +280,10 @@
       </div>
       <p v-if="archiveError" class="ins-err">{{ archiveError }}</p>
       <p v-if="archivedCount !== null" class="ins-ok">
-        ✓ 已归档 {{ archivedCount }} 项，账号画像 / 标题公式 / 生文提示词各归各入库。
-        <router-link to="/content">去写作工作台</router-link> 新建内容项目时即可下拉选择调用；
-        在下拉里还能「设为账号默认」，之后建项目自动带上。
+        ✓ 已归档 {{ archivedCount }} 项，已按三类放进下方「我的归档资产」，点「看全文」可直接查看内容。<br />
+        <strong>怎么用</strong>：① 去 <router-link to="/content">写作工作台</router-link> 建/打开一个内容项目 →
+        ② 在<strong>项目页右侧</strong>「对标归档资产」三个下拉里选中 → ③ AI 生成初稿会自动套用；
+        设为账号默认后，之后新建项目自动带上。
       </p>
     </section>
 
@@ -280,6 +308,52 @@
       </ul>
     </section>
 
+    <!-- 我的归档资产：归档后东西在哪、怎么用，一屏说清 -->
+    <section ref="assetsEl" class="ins-card ins-assets">
+      <div class="ins-card-head">
+        <h2>我的归档资产</h2>
+        <button class="ins-btn" type="button" :disabled="assetsBusy" @click="loadAssets">刷新</button>
+      </div>
+      <p class="ins-hint">
+        上面「确认归档」后的内容<strong>都在这里</strong>，按账号画像 / 标题公式 / 生文提示词三类分好，点「看全文」可查看完整内容。
+        真正调用的地方在<strong>内容项目页右侧</strong>的「对标归档资产」下拉，不在这个页面。
+      </p>
+      <p v-if="assetMsg" class="ins-ok">{{ assetMsg }}</p>
+      <div v-if="!assets.length" class="ins-empty">
+        还没有归档资产。先导入文章 → 一键分析此账号 → 在结果里勾选并点「确认归档」。
+      </div>
+      <div v-for="g in assetGroups" :key="g.label" class="ins-asset-group">
+        <div class="ins-asset-group-head">
+          <h3>{{ g.label }} <span>{{ g.items.length }} 条</span></h3>
+          <span class="ins-inline">{{ g.usage }}</span>
+        </div>
+        <p v-if="!g.items.length" class="ins-inline">这一类还没归档。</p>
+        <div v-for="a in g.items" :key="a.id" class="ins-asset-item">
+          <div class="ins-asset-item-head">
+            <strong>{{ a.title }}</strong>
+            <span v-if="a.isDefault" class="ins-badge good">账号默认</span>
+            <span class="ins-inline">{{ a.sourceAccountName || '未指定来源' }} · {{ a.createdAt.slice(0, 10) }}</span>
+            <div class="ins-asset-item-actions">
+              <button class="ins-btn" type="button" @click="toggleAsset(a.id)">
+                {{ expandedAssetId === a.id ? '收起' : '看全文' }}
+              </button>
+              <button class="ins-btn" type="button" :disabled="assetsBusy || a.isDefault" @click="setAssetDefault(a)">
+                设为默认
+              </button>
+            </div>
+          </div>
+          <p class="ins-asset-preview">{{ a.preview || '（无预览）' }}</p>
+          <pre v-if="expandedAssetId === a.id" class="ins-pre ins-asset-full">{{ assetContentText(a) }}</pre>
+        </div>
+      </div>
+      <div class="ins-asset-cta">
+        <router-link class="ins-btn primary" to="/content">去写作工作台 →</router-link>
+        <span class="ins-inline">
+          在写作台选中标题 →「建内容项目」→ 打开项目 → 右侧「对标归档资产」下拉选择，AI 生成初稿即生效。
+        </span>
+      </div>
+    </section>
+
     <details class="ins-legacy">
       <summary>历史与高级（旧版手动流程）</summary>
       <p>
@@ -292,18 +366,21 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, nextTick, onMounted, ref } from 'vue';
 import ImportFilePicker from '../components/ImportFilePicker.vue';
-import type { ImportFileFormat } from '../utils/import-file';
+import { DOCX_BATCH_TYPE, type ImportFileFormat } from '../utils/import-file';
 import {
   analyzeInsight,
   archiveInsight,
   commitMaterialImport,
   fetchReferenceAccounts,
   getInsightRun,
+  listInsightAssets,
   listInsightRuns,
   listOwnedAccounts,
   previewMaterialImport,
+  setDefaultInsightAsset,
+  type InsightAssetItem,
   type InsightResult,
   type InsightRunItem,
   type MaterialImportCandidate,
@@ -339,10 +416,27 @@ const ownedAccounts = ref<OwnedAccountItem[]>([]);
 const refId = ref('');
 const ownedId = ref('');
 const runs = ref<InsightRunItem[]>([]);
+/** 归档后的资产总览：让用户看得到「东西在哪」，而不是只在写作台侧栏藏三个下拉。 */
+const assets = ref<InsightAssetItem[]>([]);
+const assetsBusy = ref(false);
+const assetMsg = ref('');
+const expandedAssetId = ref('');
+const assetsEl = ref<HTMLElement | null>(null);
+const assetGroups = computed(() => {
+  const pick = (kind: InsightAssetItem['kind']) => assets.value.filter((a) => a.kind === kind);
+  return [
+    { label: '账号画像', usage: '归账号维度：告诉 AI 赛道、受众、调性', items: pick('account_profile') },
+    { label: '爆款标题公式', usage: '归标题维度：写标题时参考的句式与依据', items: pick('title_formula') },
+    { label: '反推生文提示词', usage: '归提示词维度：直接覆盖 AI 初稿模板与 system 角色', items: pick('reverse_prompt') },
+  ];
+});
 
 const matFormat = ref<MaterialImportFormat>('word');
 const matRaw = ref('');
 const matLoadedName = ref('');
+/** raw 来自文件还是手工粘贴：二进制格式必须来自文件，且不能把编码显示在文本框里。 */
+const matSource = ref<'file' | 'text' | ''>('');
+const matFileFormat = ref<ImportFileFormat | ''>('');
 const matPreview = ref<MaterialImportPreviewResult | null>(null);
 const matPreviewError = ref('');
 const previewing = ref(false);
@@ -366,7 +460,24 @@ const step = computed(() => {
   if (importDone.value) return 2;
   return 1;
 });
-const canPreview = computed(() => !!refId.value && !!matRaw.value.trim());
+const binaryFormat = computed(() => matFormat.value === 'word' || matFormat.value === 'excel');
+/** 二进制格式下没选文件就直接禁用「解析并预览」，避免用户点了才看到莫名其妙的报错。 */
+const canPreview = computed(
+  () => !!refId.value && !!matRaw.value.trim() && (!binaryFormat.value || matSource.value === 'file'),
+);
+/** 从 Word 批量协议里读出真实文件名；多选时 matLoadedName 是「N 个 Word 文档」，不能拿后缀判断格式。 */
+const loadedFileNames = computed<string[]>(() => {
+  if (!matRaw.value) return [];
+  try {
+    const o = JSON.parse(matRaw.value) as { type?: string; files?: { name?: string }[] };
+    if (o?.type === DOCX_BATCH_TYPE && Array.isArray(o.files)) {
+      return o.files.map((f) => f.name || '未命名 .docx');
+    }
+  } catch {
+    /* 非批量协议（Excel 纯 base64），用展示名兜底 */
+  }
+  return matLoadedName.value ? [matLoadedName.value] : ['已载入的文件'];
+});
 const newCount = computed(
   () => matPreview.value?.candidates.filter((c) => c.action !== 'skip').length ?? 0,
 );
@@ -420,6 +531,60 @@ async function loadRuns() {
     runs.value = [];
   }
 }
+
+async function loadAssets() {
+  assetsBusy.value = true;
+  try {
+    assets.value = await listInsightAssets();
+  } catch {
+    assets.value = [];
+  } finally {
+    assetsBusy.value = false;
+  }
+}
+/** 资产 content 是结构化 JSON，展开时铺成人能读的「字段：值」，不再甩一坨 JSON 给用户。 */
+function assetContentText(a: InsightAssetItem): string {
+  if (a.content == null) return a.preview || '（无内容）';
+  if (typeof a.content === 'string') return a.content;
+  const lines: string[] = [];
+  const walk = (v: unknown, prefix = ''): void => {
+    if (v == null) return;
+    if (Array.isArray(v)) {
+      v.forEach((x, i) => walk(x, `${prefix}${i + 1}. `));
+      return;
+    }
+    if (typeof v === 'object') {
+      for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
+        walk(val, prefix ? `${prefix}${k}：` : `${k}：`);
+      }
+      return;
+    }
+    lines.push(`${prefix}${String(v)}`);
+  };
+  walk(a.content);
+  return lines.length ? lines.join('\n') : JSON.stringify(a.content, null, 2);
+}
+function toggleAsset(id: string) {
+  expandedAssetId.value = expandedAssetId.value === id ? '' : id;
+}
+async function setAssetDefault(a: InsightAssetItem) {
+  assetsBusy.value = true;
+  assetMsg.value = '';
+  try {
+    await setDefaultInsightAsset(a.id, ownedId.value || a.ownedAccountId || undefined);
+    await loadAssets();
+    assetMsg.value = `「${a.title}」已设为账号默认，之后新建内容项目会自动带上。`;
+  } catch (e) {
+    assetMsg.value = `设置默认失败：${(e as Error).message}`;
+  } finally {
+    assetsBusy.value = false;
+  }
+}
+async function scrollToAssets() {
+  await nextTick();
+  assetsEl.value?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
 function onRefChange() {
   matPreview.value = null;
   importDone.value = false;
@@ -432,16 +597,35 @@ function onMaterialFile(f: { raw: string; format: ImportFileFormat; name: string
   matRaw.value = f.raw;
   matFormat.value = f.format as MaterialImportFormat;
   matLoadedName.value = f.name;
+  matFileFormat.value = f.format;
+  matSource.value = 'file';
   matPreview.value = null;
   matPreviewError.value = '';
   importDone.value = false;
 }
 function clearMaterialFile() {
-  if (!matLoadedName.value) return;
+  if (!matRaw.value && !matLoadedName.value) return;
   matRaw.value = '';
   matLoadedName.value = '';
+  matFileFormat.value = '';
+  matSource.value = '';
   matPreview.value = null;
   matPreviewError.value = '';
+}
+/** 格式与载入的文件是绑定的：切换后编码不能当文本解析，清掉让用户重选；手工粘贴的文字保留。 */
+function onFormatChange() {
+  matPreview.value = null;
+  matPreviewError.value = '';
+  if (matSource.value === 'file') {
+    matRaw.value = '';
+    matLoadedName.value = '';
+    matFileFormat.value = '';
+    matSource.value = '';
+  }
+}
+function switchToTextFormat(f: MaterialImportFormat) {
+  onFormatChange();
+  matFormat.value = f;
 }
 
 async function previewImport() {
@@ -451,18 +635,19 @@ async function previewImport() {
     matPreviewError.value = '请先选择一个对标账号，导入的文章要归到它名下。';
     return;
   }
-  const isWord = /\.docx$/i.test(matLoadedName.value);
-  const isExcel = /\.xlsx?$/i.test(matLoadedName.value);
-  if (isWord && matFormat.value !== 'word') {
-    matPreviewError.value = `已载入 Word 文件，但格式是「${matFormat.value}」。请切回 Word，或点「清除」后粘贴其它格式文本。`;
+  // 别再用文件名后缀判断：多选 Word 时展示名是「N 个 Word 文档」，会被误判成「没选文件」。
+  // 改为看 raw 是不是批量协议 + 载入来源是不是文件。
+  const isWordRaw = matRaw.value.includes(`"type":"${DOCX_BATCH_TYPE}"`);
+  if (isWordRaw && matFormat.value !== 'word') {
+    matPreviewError.value = '当前内容是 Word 文件数据，请把「导入格式」切回 Word，或点「清除文件」后改粘贴文本。';
     return;
   }
-  if (matFormat.value === 'word' && !isWord) {
-    matPreviewError.value = 'Word 格式需要先选择 / 拖入 .docx 文件；若要粘贴文本，请把格式切到 CSV / JSON / Markdown。';
+  if (matFormat.value === 'word' && (matSource.value !== 'file' || !isWordRaw)) {
+    matPreviewError.value = 'Word 需要选 .docx 文件：请点上方「选择文件」或把文件拖进虚线框（可多选）。若要直接粘贴文字，请把「导入格式」切到 CSV / JSON / Markdown。';
     return;
   }
-  if (matFormat.value === 'excel' && !isExcel) {
-    matPreviewError.value = 'Excel 格式需要先选择 .xlsx 文件；若要粘贴文本，请切到 CSV / JSON。';
+  if (matFormat.value === 'excel' && (matSource.value !== 'file' || matFileFormat.value !== 'excel')) {
+    matPreviewError.value = 'Excel 需要选 .xlsx 文件：请点上方「选择文件」；若要粘贴文字，请切到 CSV / JSON。';
     return;
   }
   previewing.value = true;
@@ -575,6 +760,8 @@ async function doArchive() {
     });
     archivedCount.value = r.archived;
     await loadRuns();
+    await loadAssets();
+    void scrollToAssets();
   } catch (e) {
     archiveError.value = `归档失败：${(e as Error).message}`;
   } finally {
@@ -586,6 +773,7 @@ onMounted(() => {
   void loadRefs();
   void loadOwned();
   void loadRuns();
+  void loadAssets();
 });
 </script>
 
@@ -786,6 +974,51 @@ onMounted(() => {
 .ins-legacy { border: 1px solid var(--border); border-radius: 10px; padding: 16px 20px; font-size: 13px; color: var(--muted); background: var(--panel); }
 .ins-legacy summary { cursor: pointer; color: var(--text); font-size: 14px; font-weight: 600; }
 .ins-legacy p { line-height: 1.85; margin: 12px 0; }
+
+/* 二进制文件摘要：替代把 base64 / 批量协议摊给用户看的 textarea */
+.ins-file-summary {
+  border: 1px solid var(--border); border-radius: 10px;
+  background: var(--panel-soft); padding: 16px 18px; margin-bottom: 14px;
+}
+.ins-file-summary-head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; flex-wrap: wrap; margin-bottom: 10px; color: var(--text);
+}
+.ins-file-list {
+  margin: 0 0 10px; padding-left: 20px;
+  font-size: 13px; color: var(--text); line-height: 1.9;
+}
+.ins-file-summary .ins-inline { display: block; margin: 0; line-height: 1.7; }
+.ins-file-empty {
+  border: 1px dashed var(--border-strong); border-radius: 10px;
+  background: var(--bg-soft); padding: 16px 18px; margin-bottom: 14px;
+  font-size: 13px; line-height: 1.8; color: var(--muted);
+}
+.ins-file-empty p { margin: 0 0 8px; }
+.ins-file-empty .ins-row { margin-top: 10px; }
+
+/* 归档资产库：三类分组、可看全文、明确调用路径 */
+.ins-assets .ins-asset-group { margin-bottom: 22px; }
+.ins-asset-group-head {
+  display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap;
+  margin-bottom: 12px; padding-bottom: 9px; border-bottom: 1px solid var(--border);
+}
+.ins-asset-group-head h3 { margin: 0; font-size: 15px; font-weight: 700; color: var(--text); }
+.ins-asset-group-head h3 span { font-size: 12px; font-weight: 400; color: var(--muted); margin-left: 6px; }
+.ins-asset-item {
+  border: 1px solid var(--border); border-radius: 9px;
+  background: var(--panel-soft); padding: 12px 14px; margin-bottom: 10px;
+}
+.ins-asset-item-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ins-asset-item-head strong { color: var(--text); font-size: 14px; }
+.ins-asset-item-actions { margin-left: auto; display: flex; gap: 8px; }
+.ins-asset-preview { margin: 8px 0 0; font-size: 13px; line-height: 1.7; color: var(--muted); }
+.ins-asset-full { margin-top: 10px; max-height: 320px; }
+.ins-asset-cta {
+  display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+  margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border);
+}
+.ins-asset-cta .ins-inline { flex: 1 1 320px; line-height: 1.7; }
 
 @media (max-width: 900px) {
   .insight { padding: 20px 16px 56px; }

@@ -18,6 +18,8 @@ import {
   renderTitleGenMessages,
   renderTopicGenMessages,
   summarizeStrategy,
+  type TitleDraft,
+  type TopicDraft,
 } from './topic-title.prompt';
 
 interface TopicGenPayload {
@@ -104,18 +106,60 @@ export class TopicTitleGenerateService implements OnModuleInit {
     return { taskId: task.id, dispatched };
   }
 
-  // ---------- Worker 处理器 ----------
+  // ---------- 同步生成：点了就出结果，不再只回一个任务 ID ----------
 
-  async runTopicGen(payload: TopicGenPayload): Promise<void> {
+  /**
+   * 选题同步生成：一次 LLM 调用 → 直接写库 → 返回本次生成的完整选题。
+   * 前端拿到后立刻渲染「本次生成」卡片并刷新列表，用户不需要再刷新或找任务。
+   */
+  async generateTopicsSync(
+    input: { strategyId?: string; analysisId?: string; count?: number; model?: string },
+    userId?: string,
+  ): Promise<{ items: unknown[]; model: string | null }> {
+    void userId;
+    const built = await this.buildTopicDrafts({
+      strategyId: input.strategyId ?? null,
+      analysisId: input.analysisId ?? null,
+      count: input.count,
+      model: input.model,
+    });
+    if (!built.drafts.length) {
+      throw new BadRequestException('模型这次没有返回可用的选题，请重试，或换一个模型 / 减少数量。');
+    }
+    return {
+      items: await this.writeTopics(built.drafts, built.strategyId, built.analysisId),
+      model: built.model,
+    };
+  }
+
+  /** 标题同步生成：一次 LLM 调用 → 直接写库 → 返回本次生成的标题候选。 */
+  async generateTitlesSync(
+    topicId: string,
+    count?: number,
+    model?: string,
+  ): Promise<{ items: unknown[]; model: string | null }> {
+    const built = await this.buildTitleDrafts({ topicId, count, model });
+    if (!built.drafts.length) {
+      throw new BadRequestException('模型这次没有返回可用的标题，请重试，或换一个模型 / 减少数量。');
+    }
+    return { items: await this.writeTitles(built.drafts, topicId), model: built.model };
+  }
+
+  // ---------- 生成 + 写库（同步端点与 Worker 处理器共用同一套逻辑）----------
+
+  private async buildTopicDrafts(payload: TopicGenPayload): Promise<{
+    drafts: TopicDraft[];
+    strategyId: string | null;
+    analysisId: string | null;
+    model: string | null;
+  }> {
     const strategyId = payload?.strategyId ?? null;
     const analysisId = payload?.analysisId ?? null;
     const count = clampCount(payload?.count, 5);
-
     const [strategySummary, analysisSummary] = await Promise.all([
       this.buildStrategySummary(strategyId),
       this.buildAnalysisSummary(analysisId),
     ]);
-
     const accountId = await this.resolveAccountId(strategyId);
     const pt = await resolvePromptTemplate(this.prisma, 'topic_gen', 'wechat', accountId);
     const resolved = await this.llm.resolve(payload?.model);
@@ -129,28 +173,38 @@ export class TopicTitleGenerateService implements OnModuleInit {
       maxTokens: 2500,
     });
     const { topics } = parseTopics(result.text);
-    if (!topics.length) {
-      this.logger.warn('TOPIC_GEN 未解析到有效选题，已跳过写入（原文见任务日志）');
-      return;
-    }
-    for (const t of topics) {
-      await this.prisma.client.topic.create({
-        data: {
-          strategyId: strategyId ?? null,
-          analysisId: analysisId ?? null,
-          title: t.title,
-          audience: t.audience ?? null,
-          angle: t.angle ?? null,
-          status: 'draft',
-          tags: (t.tags ?? []) as Prisma.InputJsonValue,
-          sourceType: 'ai_gen',
-        },
-      });
-    }
-    this.logger.log(`TOPIC_GEN 完成：产出 ${topics.length} 个选题`);
+    return { drafts: topics, strategyId, analysisId, model: resolved.model ?? null };
   }
 
-  async runTitleGen(payload: TitleGenPayload): Promise<void> {
+  private async writeTopics(
+    drafts: TopicDraft[],
+    strategyId: string | null,
+    analysisId: string | null,
+  ) {
+    const rows = [];
+    for (const t of drafts) {
+      rows.push(
+        await this.prisma.client.topic.create({
+          data: {
+            strategyId,
+            analysisId,
+            title: t.title,
+            audience: t.audience ?? null,
+            angle: t.angle ?? null,
+            status: 'draft',
+            tags: (t.tags ?? []) as Prisma.InputJsonValue,
+            sourceType: 'ai_gen',
+          },
+        }),
+      );
+    }
+    this.logger.log(`选题生成完成：产出 ${rows.length} 个选题`);
+    return rows;
+  }
+
+  private async buildTitleDrafts(
+    payload: TitleGenPayload,
+  ): Promise<{ drafts: TitleDraft[]; model: string | null }> {
     const topicId = payload?.topicId;
     if (!topicId) throw new Error('TITLE_GEN 缺少 topicId');
     const count = clampCount(payload?.count, 8);
@@ -176,24 +230,48 @@ export class TopicTitleGenerateService implements OnModuleInit {
       maxTokens: 2500,
     });
     const { titles } = parseTitleCandidates(result.text);
-    if (!titles.length) {
+    return { drafts: titles, model: resolved.model ?? null };
+  }
+
+  private async writeTitles(drafts: TitleDraft[], topicId: string) {
+    const rows = [];
+    for (const t of drafts) {
+      rows.push(
+        await this.prisma.client.titleCandidate.create({
+          data: {
+            topicId,
+            text: t.text,
+            basis: t.basis ?? null,
+            score: t.score ?? null,
+            tags: (t.tags ?? []) as Prisma.InputJsonValue,
+            selected: false,
+            status: 'draft',
+          },
+        }),
+      );
+    }
+    this.logger.log(`标题生成完成：topic=${topicId} 产出 ${rows.length} 个标题`);
+    return rows;
+  }
+
+  // ---------- Worker 处理器（旧异步链路保留，供后台任务与兼容调用）----------
+
+  async runTopicGen(payload: TopicGenPayload): Promise<void> {
+    const built = await this.buildTopicDrafts(payload);
+    if (!built.drafts.length) {
+      this.logger.warn('TOPIC_GEN 未解析到有效选题，已跳过写入（原文见任务日志）');
+      return;
+    }
+    await this.writeTopics(built.drafts, built.strategyId, built.analysisId);
+  }
+
+  async runTitleGen(payload: TitleGenPayload): Promise<void> {
+    const built = await this.buildTitleDrafts(payload);
+    if (!built.drafts.length) {
       this.logger.warn('TITLE_GEN 未解析到有效标题，已跳过写入（原文见任务日志）');
       return;
     }
-    for (const t of titles) {
-      await this.prisma.client.titleCandidate.create({
-        data: {
-          topicId,
-          text: t.text,
-          basis: t.basis ?? null,
-          score: t.score ?? null,
-          tags: (t.tags ?? []) as Prisma.InputJsonValue,
-          selected: false,
-          status: 'draft',
-        },
-      });
-    }
-    this.logger.log(`TITLE_GEN 完成：topic=${topicId} 产出 ${titles.length} 个标题`);
+    await this.writeTitles(built.drafts, payload.topicId);
   }
 
   // ---------- 上下文构造 ----------

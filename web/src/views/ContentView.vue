@@ -74,13 +74,28 @@
         </div>
 
         <div class="sub">
-          <h3 class="sub-title">AI 生成选题（TOPIC_GEN）</h3>
-          <p class="hint">基于策略与/或对标分析，异步产出候选选题（返回任务 ID；需配置模型供应商且服务就绪后才会写入）。</p>
-          <div class="field"><label>策略 ID</label><input v-model="genTopicForm.strategyId" class="input wide mono" placeholder="可选" /></div>
-          <div class="field"><label>分析 ID</label><input v-model="genTopicForm.analysisId" class="input wide mono" placeholder="可选" /></div>
+          <h3 class="sub-title">AI 生成选题</h3>
+          <p class="hint">基于账号策略与/或对标分析，一次生成候选选题，<strong>直接显示在下方并同时入库</strong>（约 10–60 秒，不用刷新、不用找任务）。</p>
+          <div class="field"><label>策略 ID（可选）</label><input v-model="genTopicForm.strategyId" class="input wide mono" placeholder="留空则不绑定策略" /></div>
+          <div class="field"><label>分析 ID（可选）</label><input v-model="genTopicForm.analysisId" class="input wide mono" placeholder="留空则不绑定对标分析" /></div>
           <div class="field"><label>数量</label><input v-model.number="genTopicForm.count" class="input" type="number" min="1" max="20" /></div>
-          <button class="btn" :disabled="genTopicing" @click="genTopics">{{ genTopicing ? '提交中…' : 'AI 生成选题' }}</button>
-          <p v-if="genTopicMsg" class="message">{{ genTopicMsg }}</p>
+          <button class="btn primary" :disabled="genTopicing" @click="genTopics">{{ genTopicing ? '生成中…' : 'AI 生成选题' }}</button>
+          <p v-if="genTopicing" class="message">正在生成，结果会直接出现在这里，请不要关闭页面。</p>
+          <p v-if="genTopicMsg" class="message" :class="genTopicMsgType === 'err' ? 'err' : ''">{{ genTopicMsg }}</p>
+        </div>
+      </div>
+
+      <div v-if="genTopicResults.length" class="gen-results">
+        <div class="gen-results-head">
+          <strong>本次生成的 {{ genTopicResults.length }} 条选题</strong>
+          <span class="hint">已入库，上方选题列表也已刷新；点「去生成标题」继续下一步。</span>
+        </div>
+        <div v-for="t in genTopicResults" :key="t.id" class="gen-item">
+          <div class="gen-item-title">{{ t.title }}</div>
+          <div class="hint">{{ t.audience || '未标注受众' }} · {{ t.angle || '未标注角度' }}</div>
+          <div class="gen-item-actions">
+            <button class="btn ghost sm" @click="openTitles(t)">去生成标题 →</button>
+          </div>
         </div>
       </div>
     </section>
@@ -141,11 +156,27 @@
           </div>
 
           <div class="sub">
-            <h3 class="sub-title">AI 生成标题（TITLE_GEN）</h3>
-            <p class="hint">基于当前选题与（若有）其关联策略，异步产出标题候选（返回任务 ID）。</p>
+            <h3 class="sub-title">AI 生成标题</h3>
+            <p class="hint">基于当前选题与（若有）其关联策略，一次生成标题候选，<strong>直接显示在下方并同时入库</strong>（约 10–60 秒，不用刷新）。</p>
             <div class="field"><label>数量</label><input v-model.number="genTitleForm.count" class="input" type="number" min="1" max="20" /></div>
-            <button class="btn" :disabled="genTitleing" @click="genTitles">{{ genTitleing ? '提交中…' : 'AI 生成标题' }}</button>
-            <p v-if="genTitleMsg" class="message">{{ genTitleMsg }}</p>
+            <button class="btn primary" :disabled="genTitleing" @click="genTitles">{{ genTitleing ? '生成中…' : 'AI 生成标题' }}</button>
+            <p v-if="genTitleing" class="message">正在生成，结果会直接出现在这里。</p>
+            <p v-if="genTitleMsg" class="message" :class="genTitleMsgType === 'err' ? 'err' : ''">{{ genTitleMsg }}</p>
+          </div>
+        </div>
+
+        <div v-if="genTitleResults.length" class="gen-results">
+          <div class="gen-results-head">
+            <strong>本次生成的 {{ genTitleResults.length }} 条标题</strong>
+            <span class="hint">已入库，上方标题列表也已刷新；可直接「选为选中」或「建内容项目」。</span>
+          </div>
+          <div v-for="c in genTitleResults" :key="c.id" class="gen-item">
+            <div class="gen-item-title">{{ c.text }}</div>
+            <div class="hint">{{ c.basis || '无依据说明' }} · 评分 {{ c.score ?? '—' }}</div>
+            <div class="gen-item-actions">
+              <button class="btn ghost sm" :disabled="c.selected" @click="pickTitle(c)">选为选中</button>
+              <button class="btn ghost sm" @click="createProject(c)">建内容项目</button>
+            </div>
           </div>
         </div>
       </template>
@@ -157,6 +188,11 @@
         <h2 class="card-title" style="margin: 0">草稿箱 / 内容项目</h2>
         <button class="btn" :disabled="loadingP" @click="loadProjects">刷新</button>
       </div>
+      <p class="hint" style="margin: 10px 0 0">
+        点「继续创作 →」打开项目后，<strong>项目页右侧</strong>的「对标归档资产」可选择在
+        <router-link to="/analysis">对标分析</router-link> 归档的账号画像 / 标题公式 / 生文提示词，AI 生成初稿会自动套用；
+        归档了什么可在「对标分析 → 我的归档资产」里查看。
+      </p>
       <!-- 草稿快速定位：搜索标题 + 状态筛选 + 最近编辑排序 -->
       <div class="row" style="gap: 10px; flex-wrap: wrap; margin: 12px 0">
         <input
@@ -218,12 +254,12 @@ import {
   listTopics,
   createTopic,
   deleteTopic,
-  generateTopics,
+  generateTopicsSync,
   listTitles,
   createTitle,
   deleteTitle,
   selectTitle,
-  generateTitles,
+  generateTitlesSync,
   createContentProjectFromTitle,
   listContentProjects,
   listOwnedAccounts,
@@ -260,7 +296,11 @@ const creatingT = ref(false);
 const genTopicing = ref(false);
 const genTitleing = ref(false);
 const genTopicMsg = ref('');
+const genTopicMsgType = ref<'ok' | 'err'>('ok');
+const genTopicResults = ref<TopicItem[]>([]);
 const genTitleMsg = ref('');
+const genTitleMsgType = ref<'ok' | 'err'>('ok');
+const genTitleResults = ref<TitleCandidateItem[]>([]);
 const loadingP = ref(false);
 const creatingP = ref(false);
 const projMsg = ref('');
@@ -401,16 +441,21 @@ async function removeTopic(t: TopicItem) {
 async function genTopics() {
   error.value = '';
   genTopicMsg.value = '';
+  genTopicMsgType.value = 'ok';
+  genTopicResults.value = [];
   genTopicing.value = true;
   try {
-    const r = await generateTopics({
+    const items = await generateTopicsSync({
       strategyId: genTopicForm.strategyId || undefined,
       analysisId: genTopicForm.analysisId || undefined,
       count: genTopicForm.count,
     });
-    genTopicMsg.value = `已提交，任务 ${r.taskId}（dispatched=${r.dispatched}）。服务就绪后产出选题。`;
+    genTopicResults.value = items;
+    genTopicMsg.value = `已生成 ${items.length} 条选题并入库，结果就在下方，上方列表也已刷新。`;
+    await loadTopics();
   } catch (e) {
-    error.value = (e as Error).message;
+    genTopicMsg.value = `生成失败：${(e as Error).message}`;
+    genTopicMsgType.value = 'err';
   } finally {
     genTopicing.value = false;
   }
@@ -421,6 +466,7 @@ async function openTitles(t: TopicItem) {
   tab.value = 'titles';
   error.value = '';
   genTitleMsg.value = '';
+  genTitleResults.value = [];
   projectAccountId.value = ''; // 切换选题时清空上次选的归属账号，避免建错项目
   await loadTitles(t.id);
 }
@@ -487,13 +533,19 @@ async function pickTitle(c: TitleCandidateItem) {
 async function genTitles() {
   error.value = '';
   genTitleMsg.value = '';
+  genTitleMsgType.value = 'ok';
+  genTitleResults.value = [];
   if (!activeTopic.value) return;
+  const topicId = activeTopic.value.id;
   genTitleing.value = true;
   try {
-    const r = await generateTitles(activeTopic.value.id, { count: genTitleForm.count });
-    genTitleMsg.value = `已提交，任务 ${r.taskId}（dispatched=${r.dispatched}）。服务就绪后产出标题。`;
+    const items = await generateTitlesSync(topicId, { count: genTitleForm.count });
+    genTitleResults.value = items;
+    genTitleMsg.value = `已生成 ${items.length} 条标题并入库，结果就在下方，上方列表也已刷新。`;
+    await loadTitles(topicId);
   } catch (e) {
-    error.value = (e as Error).message;
+    genTitleMsg.value = `生成失败：${(e as Error).message}`;
+    genTitleMsgType.value = 'err';
   } finally {
     genTitleing.value = false;
   }

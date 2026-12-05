@@ -41,13 +41,27 @@ export class TopicController {
     return this.svc.create(dto, user?.sub);
   }
 
-  /** 触发选题生成（TOPIC_GEN，异步任务，返回 taskId；需令牌）。 */
+  /** 触发选题生成（TOPIC_GEN，异步任务，返回 taskId；旧链路保留，需令牌）。 */
   @Post('generate')
   generate(@Body() dto: GenerateTopicsDto, @CurrentUser() user: AuthTokenPayload) {
     return this.gen.generateTopics(
       { strategyId: dto.strategyId, analysisId: dto.analysisId, count: dto.count },
       user?.sub,
     );
+  }
+
+  /**
+   * 同步生成选题：一次 LLM 调用后直接写库并把本次结果返回给前端。
+   * 用户点完就能看到生成的选题，不再需要拿任务 ID 去别处找 / 手动刷新。
+   * 注意：GenerateTopicsDto 必须值导入（全局 ValidationPipe 依赖 design:paramtypes）。
+   */
+  @Post('generate/sync')
+  generateSync(@Body() dto: GenerateTopicsDto) {
+    return this.gen.generateTopicsSync({
+      strategyId: dto.strategyId,
+      analysisId: dto.analysisId,
+      count: dto.count,
+    });
   }
 
   /** 选题明细（需令牌）。 */

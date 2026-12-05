@@ -1332,6 +1332,70 @@ export async function generateTopics(
   }
 }
 
+/**
+ * 同步生成选题：一次 LLM 调用后直接写库并返回本次结果。
+ * 历史坑：旧端点只回 { taskId, dispatched }，界面提示「服务器稍后产出」，
+ * 用户拿着任务 ID 不知道去哪找结果。此处改为点了就出结果。
+ */
+export async function generateTopicsSync(
+  payload: { strategyId?: string; analysisId?: string; count?: number },
+  timeoutMs = 180000,
+): Promise<TopicItem[]> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(`/${apiPrefix()}/topics/generate/sync`, {
+      method: 'POST',
+      signal: controller.signal,
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...authHeader() },
+      body: JSON.stringify(payload),
+    });
+    if (res.status === 401) throw new Error('登录状态已失效，请重新登录');
+    if (!res.ok) throw new Error(await readHttpError(res));
+    const body = (await res.json()) as { items?: TopicItem[] };
+    return Array.isArray(body.items) ? body.items : [];
+  } catch (e) {
+    if ((e as Error).name === 'AbortError') {
+      throw new Error('生成超过 3 分钟仍未返回。请刷新选题列表查看是否已写入，或减少数量后重试。');
+    }
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** 同步生成标题候选：点了直接返回本次结果，不再只给任务 ID。 */
+export async function generateTitlesSync(
+  topicId: string,
+  payload: { count?: number } = {},
+  timeoutMs = 180000,
+): Promise<TitleCandidateItem[]> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(
+      `/${apiPrefix()}/topics/${encodeURIComponent(topicId)}/titles/generate/sync`,
+      {
+        method: 'POST',
+        signal: controller.signal,
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...authHeader() },
+        body: JSON.stringify(payload),
+      },
+    );
+    if (res.status === 401) throw new Error('登录状态已失效，请重新登录');
+    if (!res.ok) throw new Error(await readHttpError(res));
+    const body = (await res.json()) as { items?: TitleCandidateItem[] };
+    return Array.isArray(body.items) ? body.items : [];
+  } catch (e) {
+    if ((e as Error).name === 'AbortError') {
+      throw new Error('生成超过 3 分钟仍未返回。请刷新标题列表查看是否已写入，或减少数量后重试。');
+    }
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** 某选题下的标题候选列表（需令牌）。 */
 export async function listTitles(
   topicId: string,

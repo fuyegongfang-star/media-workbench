@@ -90,13 +90,18 @@ test('buildGenerationRunWhere: 仅注入存在的过滤条件', () => {
 });
 
 test('buildGenerationRunWhere: dateFrom/dateTo 与 period 取更严格交集', () => {
-  // period=30d 给出 29 天前..now；dateFrom 比 period 起点更晚，应取 dateFrom
-  const now = new Date('2026-11-08T12:00:00.000Z');
-  const q = parseCostQuery({ period: '30d', dateFrom: '2026-11-05', dateTo: '2026-11-06' });
+  // 必须用相对当前时间的日期：原用例写死 dateFrom=2026-11-05，隐含假设「现在」是 2026-11-08。
+  // 时间一过，period=30d 的窗口起点（29 天前）会反超 dateFrom，交集自然变成窗口起点，
+  // 断言就成了随日期失效的时间炸弹。产品逻辑没错，是测试假设过期。
+  const now = new Date();
+  const dayAgo = (days) =>
+    new Date(now.getTime() - days * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const dateFrom = dayAgo(10); // 比 30d 窗口起点（29 天前）更晚 → 应取 dateFrom
+  const dateTo = dayAgo(5); // 比 now 更早 → 应取 dateTo
+  const q = parseCostQuery({ period: '30d', dateFrom, dateTo });
   const w = buildGenerationRunWhere(q);
-  assert.equal(w.createdAt.gte.toISOString().slice(0, 10), '2026-11-05');
-  assert.equal(w.createdAt.lte.toISOString().slice(0, 10), '2026-11-06');
-  void now;
+  assert.equal(w.createdAt.gte.toISOString().slice(0, 10), dateFrom);
+  assert.equal(w.createdAt.lte.toISOString().slice(0, 10), dateTo);
 });
 
 test('buildGenerationRunWhere: period=all 时不注入 createdAt', () => {

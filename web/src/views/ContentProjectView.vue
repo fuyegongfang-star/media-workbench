@@ -567,9 +567,11 @@
               @change="saveInsightAssets"
             >
               <option value="">不调用</option>
-              <option v-for="a in assetsByKind(cfg.kind)" :key="a.id" :value="a.id">
-                {{ a.title }}{{ a.isDefault ? '（默认）' : '' }}
-              </option>
+              <optgroup v-for="g in assetGroups(cfg.kind)" :key="g.name" :label="g.label">
+                <option v-for="a in g.items" :key="a.id" :value="a.id">
+                  {{ a.title }}{{ a.isDefault ? ' ★账号默认' : '' }}
+                </option>
+              </optgroup>
             </select>
             <button
               v-if="assetSelection[cfg.kind]"
@@ -758,6 +760,23 @@ const hasAnyAsset = computed(() => insightAssets.value.length > 0);
 
 function assetsByKind(kind: string): InsightAssetItem[] {
   return insightAssets.value.filter((a) => a.kind === kind);
+}
+/** 按对标来源账号分组，默认的排前面，避免几十条资产平铺成「乱七八糟」的一长串。 */
+function assetGroups(
+  kind: string,
+): { name: string; label: string; items: InsightAssetItem[] }[] {
+  const map = new Map<string, InsightAssetItem[]>();
+  for (const a of assetsByKind(kind)) {
+    const key = a.sourceAccountName || '未指定来源账号';
+    const arr = map.get(key) ?? [];
+    arr.push(a);
+    map.set(key, arr);
+  }
+  return [...map.entries()].map(([name, items]) => ({
+    name,
+    label: `${name}（${items.length} 条）`,
+    items: [...items].sort((x, y) => Number(y.isDefault) - Number(x.isDefault)),
+  }));
 }
 function assetPreview(kind: string): string {
   const a = insightAssets.value.find((x) => x.id === assetSelection.value[kind]);

@@ -170,20 +170,30 @@ name,platform,homepageUrl
       />
       <p v-if="matFormat === 'excel'" class="mat-excel-tip">
         Excel 只读取<strong>首个工作表</strong>，首行需为表头
-        <code>title,body,sourceUrl,author,collectedAt,licenseNote</code>（title 必填）。
-        文件会以 base64 载入下方文本框，请勿手动改动。
+        <code>title,body,sourceUrl,author,collectedAt,licenseNote</code>（title 必填）。选好 .xlsx 后直接点「解析并预览」。
       </p>
       <p v-if="matFormat === 'word'" class="mat-excel-tip">
         Word 只读取<strong>正文文字</strong>（图片、表格格式不保留）：每个 .docx 生成 1 条素材，文内标题样式会转成 Markdown 的 <code>#</code> 保留在正文里。
-        可一次选多个文件，合计不超过 8 MB；文件会以 base64 / 批量协议载入下方文本框，请勿手动改动。
+        可一次选多个文件，合计不超过 8 MB；选好后直接点「解析并预览」。
       </p>
+      <div v-if="matBinaryFormat" class="mat-excel-tip">
+        <template v-if="matFileNames.length">
+          <strong>✓ 已载入 {{ matFileNames.length }} 个文件</strong>
+          <ul style="margin: 8px 0; padding-left: 20px; line-height: 1.8">
+            <li v-for="(n, i) in matFileNames" :key="i">{{ n }}</li>
+          </ul>
+          <span class="hint">直接点「解析并预览」即可，不需要手动编辑文件内容。</span>
+        </template>
+        <span v-else class="hint">还没选文件。请点上方的「选择文件」或把文件拖进虚线框；若只想粘贴文字，请把格式切到 CSV / JSON / Markdown。</span>
+      </div>
       <textarea
+        v-else
         v-model="matRaw"
         class="input mono area"
         rows="8"
         :placeholder="matPlaceholder"
       ></textarea>
-      <p class="hint">选文件后内容自动填到这里，仍可手动改写；也可以完全不碰文件、直接粘贴文本。</p>
+      <p v-if="!matBinaryFormat" class="hint">选文本文件后内容自动填到这里，仍可手动改写；也可以完全不碰文件、直接粘贴文本。</p>
 
       <p v-if="matPreviewError" class="message err">{{ matPreviewError }}</p>
       <div v-if="matPreview" class="import-preview">
@@ -434,7 +444,7 @@ name,platform,homepageUrl
 import { computed, nextTick, onMounted, reactive, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import ImportFilePicker from '../components/ImportFilePicker.vue';
-import type { ImportFileFormat } from '../utils/import-file';
+import { DOCX_BATCH_TYPE, type ImportFileFormat } from '../utils/import-file';
 import {
   fetchReferenceAccounts,
   createReferenceAccount,
@@ -711,6 +721,22 @@ async function commit() {
     committing.value = false;
   }
 }
+
+/** Word / Excel 是二进制，不把 base64 / 批量协议显示在文本框里，只显示文件名摘要。 */
+const matBinaryFormat = computed(
+  () => matFormat.value === 'word' || matFormat.value === 'excel',
+);
+const matFileNames = computed<string[]>(() => {
+  try {
+    const o = JSON.parse(matRaw.value) as { type?: string; files?: { name?: string }[] };
+    if (o?.type === DOCX_BATCH_TYPE && Array.isArray(o.files)) {
+      return o.files.map((f) => f.name || '未命名 .docx');
+    }
+  } catch {
+    /* Excel 是纯 base64，用展示名兜底 */
+  }
+  return matLoadedName.value ? [matLoadedName.value] : [];
+});
 
 const matDupCount = computed(
   () => (matPreview.value?.candidates ?? []).filter((c) => c.status === 'duplicate').length,
